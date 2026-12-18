@@ -123,6 +123,9 @@ backoff.
 cargo test --workspace
 ```
 
+GitHub Actions runs `cargo fmt --check`, `cargo clippy -D warnings` and the tests on Linux and
+Windows for every push to `main` and every pull request (`.github/workflows/ci.yml`).
+
 Set `GT_TEST_DEM` to a Copernicus tile (`Copernicus_DSM_COG_10_N28_00_W017_00_DEM.tif`) to also
 check real DEM reading against Teide's summit, `GT_TEST_MDT` to a saved MDT05 answer for
 Lat(28.41,28.42) Long(-16.40,-16.39) to check MDT05 reading, and `GT_TEST_PNOA` to a saved
