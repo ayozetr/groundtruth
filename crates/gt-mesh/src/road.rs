@@ -1,15 +1,15 @@
 //! The road surface, its grass verges and the invisible walls at its two ends.
 
-use crate::mesh::Mesh;
+use crate::local;
+use crate::mesh::{Kind, Mesh};
 use crate::profile::Profile;
 use crate::terrain::SINK;
-use crate::to_ac;
 
 /// Cross-fall from the crown to each edge (2.5% is the usual for a sealed road; 2% reads flatter in game).
 pub const CROWN: f64 = 0.02;
 /// Grass verge either side of the road.
 pub const VERGE: f64 = 3.0;
-/// The road is cut into meshes of this length, so AC can cull what's out of sight.
+/// The road is cut into meshes of this length, so games can cull what's out of sight.
 pub const CHUNK_M: f64 = 200.0;
 /// The road texture repeats every this many metres along the road.
 pub const ROAD_REPEAT_M: f64 = 12.0;
@@ -19,7 +19,7 @@ pub fn crown_height(p: &Profile, i: usize) -> f64 {
     CROWN * p.width[i] / 2.0
 }
 
-/// `1ROAD_###` (material `road`) and `1GRASS_V###` (material `grass`) meshes, chunk by chunk.
+/// `road_###` and `verge_###` meshes, chunk by chunk.
 /// Neighbouring chunks share their boundary row, so there's no gap between them.
 pub fn road_meshes(p: &Profile, h_ref: f64) -> Vec<Mesh> {
     let mut out = Vec::new();
@@ -29,15 +29,15 @@ pub fn road_meshes(p: &Profile, h_ref: f64) -> Vec<Mesh> {
     let mut k = 0;
     while start + 1 < n {
         let end = (start + per_chunk).min(n - 1);
-        let mut road = Mesh::new(format!("1ROAD_{k:03}"), "road");
-        let mut verge = Mesh::new(format!("1GRASS_V{k:03}"), "grass");
+        let mut road = Mesh::new(format!("road_{k:03}"), Kind::Road);
+        let mut verge = Mesh::new(format!("verge_{k:03}"), Kind::Verge);
         let mut prev: Option<([u32; 3], [u32; 4])> = None;
         for i in start..=end {
             let (le, ln) = p.left(i);
             let hw = p.width[i] / 2.0;
             let (e, nn, h) = (p.east[i], p.north[i], p.height[i] - h_ref);
             let v = (p.s[i] / ROAD_REPEAT_M) as f32;
-            let at = |off: f64, dh: f64| to_ac(e + le * off, nn + ln * off, h + dh);
+            let at = |off: f64, dh: f64| local(e + le * off, nn + ln * off, h + dh);
             let row = [
                 road.push_vertex(at(hw, 0.0), [0.0, v]),
                 road.push_vertex(at(0.0, crown_height(p, i)), [0.5, v]),
@@ -71,22 +71,22 @@ pub fn road_meshes(p: &Profile, h_ref: f64) -> Vec<Mesh> {
 }
 
 /// Invisible double-sided walls across the road just inside each end, so a car can't drive off the
-/// end of the world: `1WALL_END_START` and `1WALL_END_FINISH`.
+/// end of the world: `wall_start` and `wall_finish`.
 pub fn end_walls(p: &Profile, h_ref: f64) -> Vec<Mesh> {
     let ends = [
-        ("1WALL_END_START", p.index_at(1.0)),
-        ("1WALL_END_FINISH", p.index_at(p.length() - 1.0)),
+        ("wall_start", p.index_at(1.0)),
+        ("wall_finish", p.index_at(p.length() - 1.0)),
     ];
     ends.iter()
         .map(|(name, i)| {
             let i = *i;
-            let mut m = Mesh::new(*name, "grass");
+            let mut m = Mesh::new(*name, Kind::Wall);
             m.renderable = false;
             m.cast_shadows = false;
             let (le, ln) = p.left(i);
             let half = p.width[i] / 2.0 + VERGE + 2.0;
             let (e, n, h) = (p.east[i], p.north[i], p.height[i] - h_ref);
-            let at = |off: f64, dh: f64| to_ac(e + le * off, n + ln * off, h + dh);
+            let at = |off: f64, dh: f64| local(e + le * off, n + ln * off, h + dh);
             let a = m.push_vertex(at(half, -2.0), [0.0, 0.0]);
             let b = m.push_vertex(at(-half, -2.0), [1.0, 0.0]);
             let c = m.push_vertex(at(-half, 4.0), [1.0, 1.0]);
@@ -95,7 +95,7 @@ pub fn end_walls(p: &Profile, h_ref: f64) -> Vec<Mesh> {
             m.push_quad(a, d, c, b);
             // Normals of a double-sided quad cancel; give them the road's direction instead.
             let (te, tn) = p.tangent[i];
-            let t = to_ac(te, tn, 0.0);
+            let t = local(te, tn, 0.0);
             m.normals = vec![t; 4];
             m
         })
@@ -124,12 +124,12 @@ mod tests {
         assert!(meshes.len() >= 6);
         for m in &meshes {
             assert!(
-                m.normals.iter().all(|n| n[1] > 0.9),
+                m.normals.iter().all(|n| n[2] > 0.9),
                 "{} has a normal facing down",
                 m.name
             );
         }
-        let roads: Vec<_> = meshes.iter().filter(|m| m.name.starts_with("1ROAD")).collect();
+        let roads: Vec<_> = meshes.iter().filter(|m| m.kind == Kind::Road).collect();
         let last_row = &roads[0].positions[roads[0].positions.len() - 3..];
         assert_eq!(last_row, &roads[1].positions[..3]);
     }
@@ -139,6 +139,6 @@ mod tests {
         let p = bend();
         let walls = end_walls(&p, 100.0);
         assert_eq!(walls.len(), 2);
-        assert!(walls.iter().all(|w| !w.renderable && w.name.contains("WALL")));
+        assert!(walls.iter().all(|w| !w.renderable && w.kind == Kind::Wall));
     }
 }

@@ -1,14 +1,13 @@
-//! From waypoints to a track folder: roads, route, elevation, geometry, files.
+//! From waypoints to a neutral track, then to each requested format.
 
 use anyhow::{Context, Result};
-use gt_ac::files::UiInfo;
-use gt_ac::track::{self, TrackInput};
 use gt_geo::dem::{COPERNICUS_ATTRIBUTION, Dem};
 use gt_geo::http::Client;
 use gt_geo::osm::{self, BBox, Way};
 use gt_geo::route;
 use gt_geo::{LatLon, LocalFrame};
 use gt_mesh::{Profile, road, terrain};
+use gt_track::{Meta, Track};
 use std::path::PathBuf;
 use std::time::Instant;
 
@@ -21,6 +20,16 @@ pub struct Options {
     pub reach: f64,
     pub out: PathBuf,
     pub cache: PathBuf,
+    pub formats: Vec<Format>,
+}
+
+/// What to write. Each game is an exporter of the same neutral track.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
+pub enum Format {
+    /// Assetto Corsa track folder.
+    Ac,
+    /// The neutral track: `<id>.glb` (meshes) and `<id>.track.json` (layout, AI path, centreline).
+    Gltf,
 }
 
 const OSM_ATTRIBUTION: &str = "Roads: © OpenStreetMap contributors, available under the Open Database Licence \
@@ -126,7 +135,7 @@ fn geojson(r: &route::Route, names: &[String]) -> String {
     .expect("a JSON value always serialises")
 }
 
-pub fn generate(o: &Options) -> Result<PathBuf> {
+pub fn generate(o: &Options) -> Result<Option<PathBuf>> {
     let t0 = Instant::now();
     let client = Client::new(o.cache.clone())?;
 
@@ -213,7 +222,6 @@ pub fn generate(o: &Options) -> Result<PathBuf> {
         .clone()
         .unwrap_or_else(|| names.first().cloned().unwrap_or_else(|| "Real road".into()));
     let id = o.id.clone().unwrap_or_else(|| slug(&name));
-    let dir = o.out.join(&id);
     let description = format!(
         "{:.1} km of real road{}, built by Groundtruth from OpenStreetMap and Copernicus elevation data.",
         p.length() / 1000.0,
@@ -228,47 +236,56 @@ pub fn generate(o: &Options) -> Result<PathBuf> {
     let attribution = format!(
         "{name}\nBuilt with Groundtruth (GPL-3.0-or-later).\n\n{OSM_ATTRIBUTION}\n\n{COPERNICUS_ATTRIBUTION}\n\nThe real road may be open to traffic: this is a simulation, not a guide to driving it.\n"
     );
-    let year = 2026;
-    let written = track::write_track(
-        &dir,
-        TrackInput {
-            id: &id,
-            profile: &p,
-            h_ref,
-            meshes,
-            ui: UiInfo {
-                name: &name,
-                description: &description,
-                country: &o.country,
-                city: &o.city,
-                lat: frame.origin.lat,
-                lon: frame.origin.lon,
-                length_m: p.length(),
-                width_m: (wmin, wmax),
-                pitboxes: 0,
-                version: env!("CARGO_PKG_VERSION"),
-                year,
-            },
-            attribution: &attribution,
-            centreline_geojson: &geojson(&r, &names),
-        },
-    )
-    .with_context(|| format!("writing {}", dir.display()))?;
-    println!(
-        "track: {} ({:.1} MB KN5, {} AI points, {} grid spots) in {:.1} s",
-        dir.display(),
-        written.kn5_bytes as f64 / 1e6,
-        written.ai.pos.len(),
-        written.pitboxes,
-        t0.elapsed().as_secs_f64()
-    );
-    let problems = track::validate(&dir, &id)?;
-    for pr in &problems {
-        println!("problem: {pr}");
+    let meta = Meta {
+        name,
+        description,
+        country: o.country.clone(),
+        city: o.city.clone(),
+        lat: frame.origin.lat,
+        lon: frame.origin.lon,
+        length_m: p.length(),
+        width_m: (wmin, wmax),
+        roads: names.clone(),
+    };
+    let centreline = geojson(&r, &names);
+    let track = Track::new(id.clone(), meta, p, h_ref, meshes, attribution, centreline)?;
+
+    let mut ac_dir = None;
+    for format in &o.formats {
+        match format {
+            Format::Ac => {
+                let dir = o.out.join(&id);
+                let written =
+                    gt_ac::track::write_track(&dir, &track).with_context(|| format!("writing {}", dir.display()))?;
+                println!(
+                    "ac: {} ({:.1} MB KN5, {} AI points, {} grid spots)",
+                    dir.display(),
+                    written.kn5_bytes as f64 / 1e6,
+                    written.ai.pos.len(),
+                    written.pitboxes
+                );
+                let problems = gt_ac::track::validate(&dir, &id)?;
+                for pr in &problems {
+                    println!("problem: {pr}");
+                }
+                anyhow::ensure!(problems.is_empty(), "the AC track failed validation");
+                println!("ac: validation ok");
+                ac_dir = Some(dir);
+            }
+            Format::Gltf => {
+                std::fs::create_dir_all(&o.out)?;
+                let glb = o.out.join(format!("{id}.glb"));
+                let json = o.out.join(format!("{id}.track.json"));
+                std::fs::write(&glb, gt_track::gltf::glb(&track))
+                    .with_context(|| format!("writing {}", glb.display()))?;
+                std::fs::write(&json, gt_track::json::track_json(&track))
+                    .with_context(|| format!("writing {}", json.display()))?;
+                println!("gltf: {} and {}", glb.display(), json.display());
+            }
+        }
     }
-    anyhow::ensure!(problems.is_empty(), "the track failed validation");
-    println!("validation: ok");
-    Ok(dir)
+    println!("done in {:.1} s", t0.elapsed().as_secs_f64());
+    Ok(ac_dir)
 }
 
 #[cfg(test)]

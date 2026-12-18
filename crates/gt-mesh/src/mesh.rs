@@ -1,14 +1,26 @@
-//! A triangle mesh ready for the KN5 writer.
+//! A triangle mesh in the neutral frame, tagged with what it is.
 
-/// AC's KN5 indexes vertices with u16.
+/// Most game formats index vertices with u16 (AC's KN5 does), so meshes are kept under this.
 pub const MAX_VERTICES: usize = 65_535;
+
+/// What a mesh is: exporters choose names, materials and physics from this.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Kind {
+    /// The carriageway: drivable, sealed.
+    Road,
+    /// Mown grass beside the road: drivable, off track.
+    Verge,
+    /// The wider ground: drivable, off track.
+    Terrain,
+    /// An invisible solid barrier.
+    Wall,
+}
 
 #[derive(Debug, Clone)]
 pub struct Mesh {
-    /// The node name. A leading digit makes it a physics mesh whose surface is the `surfaces.ini` KEY
-    /// that follows (`1ROAD_003` drives as ROAD); a name with WALL in it is a solid barrier.
+    /// A neutral, unique name (`road_003`, `terrain_012`, `wall_start`).
     pub name: String,
-    pub material: String,
+    pub kind: Kind,
     pub positions: Vec<[f32; 3]>,
     pub normals: Vec<[f32; 3]>,
     pub uvs: Vec<[f32; 2]>,
@@ -19,10 +31,10 @@ pub struct Mesh {
 }
 
 impl Mesh {
-    pub fn new(name: impl Into<String>, material: impl Into<String>) -> Self {
+    pub fn new(name: impl Into<String>, kind: Kind) -> Self {
         Self {
             name: name.into(),
-            material: material.into(),
+            kind,
             positions: Vec::new(),
             normals: Vec::new(),
             uvs: Vec::new(),
@@ -35,7 +47,7 @@ impl Mesh {
     pub fn push_vertex(&mut self, p: [f32; 3], uv: [f32; 2]) -> u32 {
         self.positions.push(p);
         self.uvs.push(uv);
-        self.normals.push([0.0, 1.0, 0.0]);
+        self.normals.push([0.0, 0.0, 1.0]);
         (self.positions.len() - 1) as u32
     }
 
@@ -70,7 +82,7 @@ impl Mesh {
                 if l > 1e-12 {
                     [(n[0] / l) as f32, (n[1] / l) as f32, (n[2] / l) as f32]
                 } else {
-                    [0.0, 1.0, 0.0]
+                    [0.0, 0.0, 1.0]
                 }
             })
             .collect();
@@ -87,14 +99,13 @@ mod tests {
 
     #[test]
     fn a_quad_wound_counter_clockwise_from_above_faces_up() {
-        let mut m = Mesh::new("t", "m");
-        // AC axes: x east, z = -north. Seen from above, east-then-north is counter-clockwise.
+        let mut m = Mesh::new("t", Kind::Road);
         let a = m.push_vertex([0.0, 0.0, 0.0], [0.0, 0.0]);
         let b = m.push_vertex([1.0, 0.0, 0.0], [1.0, 0.0]);
-        let c = m.push_vertex([1.0, 0.0, -1.0], [1.0, 1.0]);
-        let d = m.push_vertex([0.0, 0.0, -1.0], [0.0, 1.0]);
+        let c = m.push_vertex([1.0, 1.0, 0.0], [1.0, 1.0]);
+        let d = m.push_vertex([0.0, 1.0, 0.0], [0.0, 1.0]);
         m.push_quad(a, b, c, d);
         m.compute_normals();
-        assert!(m.normals.iter().all(|n| n[1] > 0.99), "{:?}", m.normals);
+        assert!(m.normals.iter().all(|n| n[2] > 0.99), "{:?}", m.normals);
     }
 }

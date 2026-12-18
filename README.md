@@ -23,6 +23,9 @@ can be shared, with the attribution each one carries.
 
 Not yet: trees, buildings, signs, junctions with side roads, a racing line, cameras, a GUI.
 
+The track is built once in a game-neutral form and each game has its own exporter. Assetto Corsa is
+the first; Assetto Corsa Rally and AC EVO are planned.
+
 ## Requirements
 
 - Rust 1.95 or newer, to build.
@@ -53,6 +56,9 @@ groundtruth generate \
 # Same, and copy it into Assetto Corsa.
 groundtruth generate --from ... --to ... --install
 
+# Also write the game-neutral track: <id>.glb (opens in Blender) and <id>.track.json.
+groundtruth generate --from ... --to ... --format ac,gltf
+
 # Install a track folder you built earlier.
 groundtruth install tracks/gt_carretera_de_la_esperanza_tf_24
 
@@ -70,6 +76,7 @@ Options for `generate`:
 |---|---|---|
 | `--name` | the road's OSM name | Name shown in game |
 | `--id` | made from the name | Folder and KN5 name |
+| `--format` | `ac` | Comma-separated: `ac` (Assetto Corsa folder), `gltf` (neutral `.glb` + `.track.json`) |
 | `--reach` | 250 | Metres of terrain either side of the road |
 | `--out` | `tracks` | Where track folders are written |
 | `--ac-dir` | found automatically | Assetto Corsa's install folder |
@@ -83,8 +90,9 @@ backoff.
 | Crate | |
 |---|---|
 | `crates/gt-geo` | Local metric frame, OSM via Overpass, routing, Copernicus DEM, HTTP cache |
-| `crates/gt-mesh` | Centreline profile, road and verges, terrain, end walls |
-| `crates/gt-ac` | KN5, DDS, `fast_lane.ai`, ini and UI files, track folder, validation, install |
+| `crates/gt-mesh` | Centreline profile, road and verges, terrain, end walls (game-neutral: east-north-up metres) |
+| `crates/gt-track` | The neutral track: layout (grid, gates), AI path with speeds, metadata; glTF and JSON export |
+| `crates/gt-ac` | Assetto Corsa exporter: KN5, DDS, `fast_lane.ai`, ini and UI files, validation, install |
 | `crates/gt-cli` | The `groundtruth` command |
 
 ```sh

@@ -83,11 +83,47 @@ impl Dummy {
     }
 }
 
+/// AC's axes: x = east, y = up, z = -north. A rotation of the neutral frame, so winding holds.
+pub fn ac_axes(p: [f32; 3]) -> [f32; 3] {
+    [p[0], p[2], -p[1]]
+}
+
+/// A mesh node: geometry in AC's axes, with its AC node name and material.
+#[derive(Debug, Clone)]
+pub struct Kn5Mesh {
+    /// A leading digit makes it a physics mesh whose surface is the `surfaces.ini` KEY that follows
+    /// (`1ROAD_003` drives as ROAD); a name with WALL in it is a solid barrier.
+    pub name: String,
+    pub material: String,
+    pub positions: Vec<[f32; 3]>,
+    pub normals: Vec<[f32; 3]>,
+    pub uvs: Vec<[f32; 2]>,
+    pub triangles: Vec<[u32; 3]>,
+    pub renderable: bool,
+    pub cast_shadows: bool,
+}
+
+impl Kn5Mesh {
+    /// Converts a neutral mesh (east, north, up) into AC's axes.
+    pub fn from_neutral(name: impl Into<String>, material: impl Into<String>, m: &Mesh) -> Self {
+        Self {
+            name: name.into(),
+            material: material.into(),
+            positions: m.positions.iter().map(|p| ac_axes(*p)).collect(),
+            normals: m.normals.iter().map(|p| ac_axes(*p)).collect(),
+            uvs: m.uvs.clone(),
+            triangles: m.triangles.clone(),
+            renderable: m.renderable,
+            cast_shadows: m.cast_shadows,
+        }
+    }
+}
+
 pub struct Kn5 {
     pub root: String,
     pub textures: Vec<(String, Vec<u8>)>,
     pub materials: Vec<Material>,
-    pub meshes: Vec<Mesh>,
+    pub meshes: Vec<Kn5Mesh>,
     pub dummies: Vec<Dummy>,
 }
 
@@ -128,7 +164,7 @@ fn check_names<'a>(what: &str, names: impl Iterator<Item = &'a str>) -> Result<(
 
 /// Per-vertex tangents along +u (dP/du), made perpendicular to the normal; a fixed fallback where
 /// the UVs are degenerate.
-pub fn tangents(m: &Mesh) -> Vec<[f32; 3]> {
+pub fn tangents(m: &Kn5Mesh) -> Vec<[f32; 3]> {
     let mut acc = vec![glam::Vec3::ZERO; m.positions.len()];
     for t in &m.triangles {
         let [a, b, c] = t.map(|i| i as usize);
@@ -468,15 +504,16 @@ pub fn read(data: &[u8]) -> Result<ReadKn5> {
 mod tests {
     use super::*;
 
-    fn quad() -> Mesh {
-        let mut m = Mesh::new("1ROAD_000", "road");
+    fn quad() -> Kn5Mesh {
+        // Neutral frame: east, north, up.
+        let mut m = Mesh::new("road", gt_mesh::Kind::Road);
         let a = m.push_vertex([0.0, 0.0, 0.0], [0.0, 0.0]);
         let b = m.push_vertex([1.0, 0.0, 0.0], [1.0, 0.0]);
-        let c = m.push_vertex([1.0, 0.0, -1.0], [1.0, 1.0]);
-        let d = m.push_vertex([0.0, 0.0, -1.0], [0.0, 1.0]);
+        let c = m.push_vertex([1.0, 1.0, 0.0], [1.0, 1.0]);
+        let d = m.push_vertex([0.0, 1.0, 0.0], [0.0, 1.0]);
         m.push_quad(a, b, c, d);
         m.compute_normals();
-        m
+        Kn5Mesh::from_neutral("1ROAD_000", "road", &m)
     }
 
     fn kn5() -> Kn5 {
@@ -511,9 +548,11 @@ mod tests {
     fn vertex_is_44_bytes() {
         let one = kn5().to_bytes().unwrap();
         let mut k = kn5();
-        let extra = k.meshes[0].push_vertex([0.5, 0.0, -0.5], [0.5, 0.5]);
-        k.meshes[0].triangles.push([0, 1, extra]);
-        k.meshes[0].normals[extra as usize] = [0.0, 1.0, 0.0];
+        let m = &mut k.meshes[0];
+        m.positions.push([0.5, 0.0, -0.5]);
+        m.normals.push([0.0, 1.0, 0.0]);
+        m.uvs.push([0.5, 0.5]);
+        m.triangles.push([0, 1, 4]);
         let two = k.to_bytes().unwrap();
         assert_eq!(two.len() - one.len(), 44 + 6);
     }

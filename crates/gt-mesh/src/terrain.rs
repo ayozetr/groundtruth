@@ -7,9 +7,9 @@
 //! (cuttings and embankments). The grid triangles that span the road only have corners inside that
 //! held band, so none can poke through the asphalt.
 
-use crate::mesh::Mesh;
+use crate::local;
+use crate::mesh::{Kind, Mesh};
 use crate::profile::Profile;
-use crate::to_ac;
 use std::collections::HashMap;
 
 /// Grid spacing in metres.
@@ -85,7 +85,7 @@ pub fn ground_height(p: &Profile, idx: &StationIndex, e: f64, n: f64, dem: f64) 
     }
 }
 
-/// Terrain meshes (`1GRASS_T###`, material `terrain`) covering everything within `reach` metres of the
+/// Terrain meshes (`terrain_###`) covering everything within `reach` metres of the
 /// centreline. `dem(e, n)` is the raw elevation; `h_ref` is subtracted from every height.
 pub fn terrain_meshes(p: &Profile, reach: f64, h_ref: f64, dem: impl Fn(f64, f64) -> f64) -> Vec<Mesh> {
     let idx = StationIndex::new(p);
@@ -138,13 +138,13 @@ pub fn terrain_meshes(p: &Profile, reach: f64, h_ref: f64, dem: impl Fn(f64, f64
     let mut meshes = Vec::new();
     for ty in (0..rows).step_by(TILE) {
         for tx in (0..cols).step_by(TILE) {
-            let mut m = Mesh::new(format!("1GRASS_T{:03}", meshes.len()), "terrain");
+            let mut m = Mesh::new(format!("terrain_{:03}", meshes.len()), Kind::Terrain);
             let mut vid: HashMap<(usize, usize), u32> = HashMap::new();
             let mut vertex = |m: &mut Mesh, x: usize, y: usize| -> u32 {
                 *vid.entry((x, y)).or_insert_with(|| {
                     let (e, n) = (origin_e + x as f64 * SPACING, origin_n + y as f64 * SPACING);
                     let h = ground_height(p, &idx, e, n, dem(e, n));
-                    m.push_vertex(to_ac(e, n, h - h_ref), [(e / 8.0) as f32, (n / 8.0) as f32])
+                    m.push_vertex(local(e, n, h - h_ref), [(e / 8.0) as f32, (n / 8.0) as f32])
                 })
             };
             for y in ty..(ty + TILE).min(rows) {
@@ -196,14 +196,14 @@ mod tests {
             assert!(m.positions.len() <= crate::mesh::MAX_VERTICES);
             for t in &m.triangles {
                 let v = t.map(|i| m.positions[i as usize]);
-                // Triangles whose plan footprint includes part of the road (|north| <= 3, AC z = -north).
-                let zs = v.map(|q| q[2]);
+                // Triangles whose plan footprint includes part of the road (|north| <= 3).
+                let zs = v.map(|q| q[1]);
                 let (lo, hi) = (
                     zs.iter().cloned().fold(f32::MAX, f32::min),
                     zs.iter().cloned().fold(f32::MIN, f32::max),
                 );
                 if lo <= 3.0 && hi >= -3.0 && v.iter().all(|q| q[0] > 10.0 && q[0] < 190.0) {
-                    assert!(v.iter().all(|q| q[1] < 50.0 - 0.3), "{v:?}");
+                    assert!(v.iter().all(|q| q[2] < 50.0 - 0.3), "{v:?}");
                     checked += 1;
                 }
             }

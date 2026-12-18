@@ -1,16 +1,19 @@
 //! Geometry for a road track: the centreline profile, the road and its verges, the terrain around
-//! it, and the invisible walls that close it. Everything here is in the local frame in metres
-//! (east, north, height); `to_ac` turns that into Assetto Corsa's axes.
+//! it, and the invisible walls that close it.
+//!
+//! Game-neutral: positions are local east, north, up in metres (z up, right-handed), triangles are
+//! counter-clockwise seen from their front, and meshes say what they are (`Kind`), not how a game
+//! names them. Each game's exporter converts axes and names.
 
 pub mod mesh;
 pub mod profile;
 pub mod road;
 pub mod terrain;
 
-pub use mesh::Mesh;
+pub use mesh::{Kind, Mesh};
 pub use profile::Profile;
 
-/// AC's axes: x = east, y = up, z = -north. A rotation, not a mirror, so triangle winding holds.
-pub fn to_ac(east: f64, north: f64, height: f64) -> [f32; 3] {
-    [east as f32, height as f32, -north as f32]
+/// A position in the neutral frame: east, north, up.
+pub fn local(east: f64, north: f64, up: f64) -> [f32; 3] {
+    [east as f32, north as f32, up as f32]
 }

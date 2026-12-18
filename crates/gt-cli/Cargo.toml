@@ -6,6 +6,7 @@ license.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+gt-track = { path = "../gt-track" }
 gt-geo = { path = "../gt-geo" }
 gt-mesh = { path = "../gt-mesh" }
 gt-ac = { path = "../gt-ac" }

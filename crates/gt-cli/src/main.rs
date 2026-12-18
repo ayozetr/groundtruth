@@ -18,6 +18,7 @@ struct Cli {
 }
 
 #[derive(Subcommand)]
+#[allow(clippy::large_enum_variant)] // parsed once at start-up
 enum Command {
     /// Build a point-to-point track along the roads from one point to another.
     Generate {
@@ -55,6 +56,9 @@ enum Command {
         /// Download cache. Defaults to the user cache folder.
         #[arg(long)]
         cache: Option<PathBuf>,
+        /// Formats to write, comma-separated: ac (Assetto Corsa), gltf (neutral glTF + JSON).
+        #[arg(long, value_delimiter = ',', default_value = "ac")]
+        format: Vec<pipeline::Format>,
     },
     /// Copy a generated track folder into Assetto Corsa.
     Install {
@@ -89,6 +93,7 @@ fn main() -> Result<()> {
             install,
             ac_dir: ac,
             cache,
+            format,
         } => {
             let mut waypoints = vec![from];
             waypoints.extend(via);
@@ -102,8 +107,10 @@ fn main() -> Result<()> {
                 reach,
                 out,
                 cache: cache.unwrap_or_else(gt_geo::http::Client::default_cache_dir),
+                formats: format,
             })?;
             if install {
+                let dir = dir.ok_or_else(|| anyhow::anyhow!("--install needs the ac format"))?;
                 let dest = gt_ac::install::install(&dir, &ac_dir(ac)?)?;
                 println!("installed in {}", dest.display());
             }

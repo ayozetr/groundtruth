@@ -1,83 +1,53 @@
-//! A whole track folder: the KN5 with its logic dummies, AI line, data, map and UI files.
+//! A whole AC track folder from a neutral [`Track`]: the KN5 with its logic dummies, the AI line,
+//! data, map and UI files.
 
 use crate::ai::{self, AiLine};
 use crate::dds;
 use crate::files::{self, UiInfo};
-use crate::kn5::{self, Dummy, Kn5, Material};
+use crate::kn5::{self, Dummy, Kn5, Kn5Mesh, Material, ac_axes};
 use crate::textures;
-use anyhow::{Context, Result, ensure};
-use gt_mesh::road::crown_height;
-use gt_mesh::{Mesh, Profile, to_ac};
+use anyhow::{Context, Result};
+use gt_mesh::{Kind, Mesh};
+use gt_track::{Pose, Track};
+use std::collections::HashMap;
 use std::path::Path;
 
-/// The start gate stands this far into the road; the grid fills the road behind it.
-pub const START_GATE_M: f64 = 50.0;
-const GRID_SPACING_M: f64 = 8.0;
-const GRID_MIN_FROM_START_M: f64 = 8.0;
-const MAX_GRID: usize = 8;
-const HOTLAP_BEFORE_GATE_M: f64 = 30.0;
-/// Spawns stand this far above the road and drop onto it.
-const SPAWN_HEIGHT: f64 = 0.3;
-/// The shortest road that leaves room for the grid, the gates and a run-off.
-pub const MIN_LENGTH_M: f64 = 400.0;
-
-/// Run-off after the finish gate: 15% of the road, between 50 and 250 m.
-pub fn runoff(length: f64) -> f64 {
-    (0.15 * length).clamp(50.0, 250.0)
-}
-
-pub struct TrackInput<'a> {
-    /// The folder name, and the KN5's: lowercase ASCII, digits and underscores.
-    pub id: &'a str,
-    pub profile: &'a Profile,
-    pub h_ref: f64,
-    /// Road, verges, terrain and walls.
-    pub meshes: Vec<Mesh>,
-    pub ui: UiInfo<'a>,
-    pub attribution: &'a str,
-    /// The centreline as GeoJSON: the OSM-derived data the track was built from (ODbL asks for it).
-    pub centreline_geojson: &'a str,
-}
-
-fn spot(p: &Profile, h_ref: f64, d: f64, offset_left: f64, lift: f64) -> ([f32; 3], [f32; 3]) {
-    let i = p.index_at(d);
-    let (le, ln) = p.left(i);
-    let (te, tn) = p.tangent[i];
-    let h = p.height[i] + crown_height(p, i) * (1.0 - (offset_left.abs() / (p.width[i] / 2.0)).min(1.0)) + lift;
-    (
-        to_ac(p.east[i] + le * offset_left, p.north[i] + ln * offset_left, h - h_ref),
-        to_ac(te, tn, 0.0),
-    )
+fn dummy(name: impl Into<String>, p: &Pose) -> Dummy {
+    Dummy::facing(name, ac_axes(p.pos), ac_axes(p.forward))
 }
 
 /// The logic dummies: grid spots (`AC_PIT_n` and `AC_START_n` on the same spots), the hot-lap start
-/// and the timing gates (`AC_AB_START_L/R`, `AC_AB_FINISH_L/R`, 0.5 m outside each edge).
-pub fn dummies(p: &Profile, h_ref: f64) -> Vec<Dummy> {
+/// and the timing gates (`AC_AB_START_L/R`, `AC_AB_FINISH_L/R`).
+pub fn dummies(t: &Track) -> Vec<Dummy> {
+    let l = &t.layout;
     let mut out = Vec::new();
-    let mut k = 0;
-    let mut d = START_GATE_M - GRID_SPACING_M;
-    while d >= GRID_MIN_FROM_START_M && k < MAX_GRID {
-        let (pos, fwd) = spot(p, h_ref, d, 0.0, SPAWN_HEIGHT);
-        out.push(Dummy::facing(format!("AC_PIT_{k}"), pos, fwd));
-        out.push(Dummy::facing(format!("AC_START_{k}"), pos, fwd));
-        k += 1;
-        d -= GRID_SPACING_M;
+    for (k, g) in l.grid.iter().enumerate() {
+        out.push(dummy(format!("AC_PIT_{k}"), g));
+        out.push(dummy(format!("AC_START_{k}"), g));
     }
-    let (pos, fwd) = spot(p, h_ref, START_GATE_M - HOTLAP_BEFORE_GATE_M, 0.0, SPAWN_HEIGHT);
-    out.push(Dummy::facing("AC_HOTLAP_START_0", pos, fwd));
-    let finish = p.length() - runoff(p.length());
-    for (gate, d) in [("START", START_GATE_M), ("FINISH", finish)] {
-        let half = p.width[p.index_at(d)] / 2.0 + 0.5;
-        for (side, off) in [("L", half), ("R", -half)] {
-            let (pos, fwd) = spot(p, h_ref, d, off, 0.0);
-            out.push(Dummy::facing(format!("AC_AB_{gate}_{side}"), pos, fwd));
-        }
+    out.push(dummy("AC_HOTLAP_START_0", &l.hotlap_start));
+    for (gate, posts) in [("START", &l.start_gate), ("FINISH", &l.finish_gate)] {
+        out.push(dummy(format!("AC_AB_{gate}_L"), &posts[0]));
+        out.push(dummy(format!("AC_AB_{gate}_R"), &posts[1]));
     }
     out
 }
 
-pub fn pitboxes(dummies: &[Dummy]) -> usize {
-    dummies.iter().filter(|d| d.name.starts_with("AC_PIT_")).count()
+/// AC's node name and material for a neutral mesh. Physics meshes start with a digit and the
+/// `surfaces.ini` KEY; walls carry WALL.
+fn ac_name(m: &Mesh, counters: &mut HashMap<Kind, usize>) -> (String, &'static str) {
+    let n = counters.entry(m.kind).or_insert(0);
+    *n += 1;
+    let k = *n - 1;
+    match m.kind {
+        Kind::Road => (format!("1ROAD_{k:03}"), "road"),
+        Kind::Verge => (format!("1GRASS_V{k:03}"), "grass"),
+        Kind::Terrain => (format!("1GRASS_T{k:03}"), "terrain"),
+        Kind::Wall => (
+            format!("1WALL_END_{}", m.name.trim_start_matches("wall_").to_ascii_uppercase()),
+            "grass",
+        ),
+    }
 }
 
 fn materials() -> (Vec<(String, Vec<u8>)>, Vec<Material>) {
@@ -108,48 +78,39 @@ pub struct Written {
     pub pitboxes: usize,
 }
 
-/// Writes the track into `dir` (created if missing; files already there are replaced).
-pub fn write_track(dir: &Path, t: TrackInput) -> Result<Written> {
-    let p = t.profile;
-    ensure!(
-        t.id.chars()
-            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
-            && !t.id.is_empty(),
-        "track id must be lowercase ASCII letters, digits and underscores: {:?}",
-        t.id
-    );
-    ensure!(
-        p.length() >= MIN_LENGTH_M,
-        "the road is {:.0} m long; a track needs at least {MIN_LENGTH_M} m",
-        p.length()
-    );
-
-    let dummies = dummies(p, t.h_ref);
-    let pits = pitboxes(&dummies);
+/// Writes the AC track into `dir` (created if missing; files already there are replaced).
+pub fn write_track(dir: &Path, t: &Track) -> Result<Written> {
+    let dummies = dummies(t);
+    let pits = t.layout.grid.len();
     let (textures, materials) = materials();
+    let mut counters = HashMap::new();
+    let meshes = t
+        .meshes
+        .iter()
+        .map(|m| {
+            let (name, material) = ac_name(m, &mut counters);
+            Kn5Mesh::from_neutral(name, material, m)
+        })
+        .collect();
     let kn5 = Kn5 {
-        root: t.id.to_string(),
+        root: t.id.clone(),
         textures,
         materials,
-        meshes: t.meshes,
+        meshes,
         dummies,
     }
     .to_bytes()?;
     write(dir, &format!("{}.kn5", t.id), &kn5)?;
 
-    let line = ai::build(p, t.h_ref);
+    let line = AiLine::from_path(&t.ai);
     write(dir, "ai/fast_lane.ai", ai::write(&line))?;
-    let finish = p.length() - runoff(p.length());
-    let finish_on_line = (finish - ai::START_INSET_M).max(0.0);
-    write(
-        dir,
-        "data/ai_hints.ini",
-        files::ai_hints_ini(&ai::runoff_hints(&line, finish_on_line)),
-    )?;
+    let hints = t.ai.runoff_hints(t.ai.along_line(t.layout.finish_s()));
+    write(dir, "data/ai_hints.ini", files::ai_hints_ini(&hints))?;
     write(dir, "data/surfaces.ini", files::surfaces_ini())?;
     write(dir, "data/lighting.ini", files::lighting_ini())?;
     write(dir, "data/groove.ini", files::groove_ini())?;
 
+    let p = &t.profile;
     let xz: Vec<(f64, f64)> = (0..p.len()).step_by(5).map(|i| (p.east[i], -p.north[i])).collect();
     let (map_png, map_ini) = files::map(&xz)?;
     write(dir, "map.png", map_png)?;
@@ -157,13 +118,23 @@ pub fn write_track(dir: &Path, t: TrackInput) -> Result<Written> {
     let (outline, preview) = files::ui_images(&xz)?;
     write(dir, "ui/outline.png", outline)?;
     write(dir, "ui/preview.png", preview)?;
-    write(
-        dir,
-        "ui/ui_track.json",
-        files::ui_track_json(&UiInfo { pitboxes: pits, ..t.ui }),
-    )?;
-    write(dir, "ATTRIBUTION.txt", t.attribution)?;
-    write(dir, "centreline.geojson", t.centreline_geojson)?;
+    let m = &t.meta;
+    let ui = UiInfo {
+        name: &m.name,
+        description: &m.description,
+        country: &m.country,
+        city: &m.city,
+        lat: m.lat,
+        lon: m.lon,
+        length_m: m.length_m,
+        width_m: m.width_m,
+        pitboxes: pits,
+        version: env!("CARGO_PKG_VERSION"),
+        year: 2026,
+    };
+    write(dir, "ui/ui_track.json", files::ui_track_json(&ui))?;
+    write(dir, "ATTRIBUTION.txt", &t.attribution)?;
+    write(dir, "centreline.geojson", &t.centreline_geojson)?;
     write(
         dir,
         crate::install::MARKER,
@@ -254,7 +225,8 @@ pub fn validate(dir: &Path, id: &str) -> Result<Vec<String>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use gt_mesh::{road, terrain};
+    use gt_mesh::{Profile, road, terrain};
+    use gt_track::Meta;
 
     /// A whole track from a synthetic S-bend on a slope, written and validated, with no network.
     #[test]
@@ -275,35 +247,37 @@ mod tests {
         let mut meshes = road::road_meshes(&p, h_ref);
         meshes.extend(road::end_walls(&p, h_ref));
         meshes.extend(terrain::terrain_meshes(&p, 120.0, h_ref, dem));
-        let dir = std::env::temp_dir().join(format!("gt-test-{}", std::process::id()));
-        let written = write_track(
-            &dir,
-            TrackInput {
-                id: "test_road",
-                profile: &p,
-                h_ref,
-                meshes,
-                ui: UiInfo {
-                    name: "Test road",
-                    description: "Synthetic",
-                    country: "",
-                    city: "",
-                    lat: 28.0,
-                    lon: -16.0,
-                    length_m: p.length(),
-                    width_m: (6.5, 6.5),
-                    pitboxes: 0,
-                    version: "test",
-                    year: 2026,
-                },
-                attribution: "test",
-                centreline_geojson: "{}",
-            },
-        )
-        .unwrap();
+        let meta = Meta {
+            name: "Test road".into(),
+            description: "Synthetic".into(),
+            country: String::new(),
+            city: String::new(),
+            lat: 28.0,
+            lon: -16.0,
+            length_m: p.length(),
+            width_m: (6.5, 6.5),
+            roads: vec![],
+        };
+        let t = Track::new("test_road".into(), meta, p, h_ref, meshes, "test".into(), "{}".into()).unwrap();
+        let dir = std::env::temp_dir()
+            .join(format!("gt-test-{}", std::process::id()))
+            .join("test_road");
+        let written = write_track(&dir, &t).unwrap();
         assert_eq!(written.pitboxes, 5);
+        let k = kn5::read(&std::fs::read(dir.join("test_road.kn5")).unwrap()).unwrap();
+        let names: Vec<&str> = k.nodes.iter().map(|n| n.name.as_str()).collect();
+        for want in [
+            "1ROAD_000",
+            "1GRASS_V000",
+            "1GRASS_T000",
+            "1WALL_END_START",
+            "AC_START_0",
+            "AC_AB_FINISH_R",
+        ] {
+            assert!(names.contains(&want), "{want} missing from {names:?}");
+        }
         let problems = validate(&dir, "test_road").unwrap();
-        std::fs::remove_dir_all(&dir).ok();
+        std::fs::remove_dir_all(dir.parent().unwrap()).ok();
         assert!(problems.is_empty(), "{problems:#?}");
     }
 }
