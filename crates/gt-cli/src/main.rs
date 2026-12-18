@@ -83,6 +83,9 @@ enum Command {
         /// Buildings stand up to this far from the road, metres.
         #[arg(long, default_value_t = 150.0)]
         building_reach: f64,
+        /// Which ways to drive it: forward (from --from to --to), reverse, or both (two layouts).
+        #[arg(long, value_enum, default_value = "forward")]
+        layouts: Layouts,
     },
     /// Copy a generated track folder into Assetto Corsa.
     Install {
@@ -96,8 +99,16 @@ enum Command {
     Validate { track: PathBuf },
 }
 
+/// Which ways the road is driven.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
+enum Layouts {
+    Forward,
+    Reverse,
+    Both,
+}
+
 /// Whether to add an optional layer (trees, buildings).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
 enum Trees {
     Auto,
     None,
@@ -133,6 +144,7 @@ fn main() -> Result<()> {
             tree_reach,
             buildings,
             building_reach,
+            layouts,
         } => {
             let mut waypoints = vec![from];
             waypoints.extend(via);
@@ -155,6 +167,11 @@ fn main() -> Result<()> {
                 tree_reach,
                 buildings: buildings == Trees::Auto,
                 building_reach,
+                directions: match layouts {
+                    Layouts::Forward => gt_track::Directions::Forward,
+                    Layouts::Reverse => gt_track::Directions::Reverse,
+                    Layouts::Both => gt_track::Directions::Both,
+                },
             })?;
             if install {
                 let dir = dir.ok_or_else(|| anyhow::anyhow!("--install needs the ac format"))?;

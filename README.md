@@ -101,6 +101,7 @@ Options for `generate`:
 | `--tree-reach` | 120 | Trees stand up to this far from the road |
 | `--buildings` | `auto` | `auto` (Catastro buildings when the route is in Spain), `none` |
 | `--building-reach` | 150 | Buildings stand up to this far from the road |
+| `--layouts` | `forward` | `forward`, `reverse`, or `both` (an AC track with two layouts, each its own start, AI line and cameras) |
 | `--reach` | 250 | Metres of terrain either side of the road |
 | `--out` | `tracks` | Where track folders are written |
 | `--ac-dir` | found automatically | Assetto Corsa's install folder |

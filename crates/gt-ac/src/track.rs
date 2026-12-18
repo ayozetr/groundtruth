@@ -8,7 +8,7 @@ use crate::kn5::{self, Dummy, Kn5, Kn5Mesh, Material, ac_axes};
 use crate::textures;
 use anyhow::{Context, Result};
 use gt_mesh::{Kind, Mesh, Surface};
-use gt_track::{Pose, Track};
+use gt_track::{Pose, Track, Variant};
 use std::collections::HashMap;
 use std::path::Path;
 
@@ -18,8 +18,8 @@ fn dummy(name: impl Into<String>, p: &Pose) -> Dummy {
 
 /// The logic dummies: grid spots (`AC_PIT_n` and `AC_START_n` on the same spots), the hot-lap start
 /// and the timing gates (`AC_AB_START_L/R`, `AC_AB_FINISH_L/R`).
-pub fn dummies(t: &Track) -> Vec<Dummy> {
-    let l = &t.layout;
+pub fn dummies(v: &Variant) -> Vec<Dummy> {
+    let l = &v.layout;
     let mut out = Vec::new();
     for (k, g) in l.grid.iter().enumerate() {
         out.push(dummy(format!("AC_PIT_{k}"), g));
@@ -116,28 +116,28 @@ fn write(dir: &Path, rel: &str, data: impl AsRef<[u8]>) -> Result<()> {
 /// AC's AI drives an unsealed road at tarmac pace unless told otherwise: a pace hint of 0.8 over
 /// gravel and 0.7 over dirt, up to the finish (mapcreator's in-game findings), then the run-off
 /// hints that stop the AI after the finish. Sorted along the line, never overlapping.
-pub fn ai_hints(t: &Track) -> Vec<(f64, f64, f64)> {
-    let total = t.ai.length().max(1.0);
-    let finish = t.layout.finish_s();
-    let mut hints: Vec<(f64, f64, f64)> = t
+pub fn ai_hints(v: &Variant) -> Vec<(f64, f64, f64)> {
+    let total = v.ai.length().max(1.0);
+    let finish = v.layout.finish_s();
+    let mut hints: Vec<(f64, f64, f64)> = v
         .profile
         .surface_runs()
         .into_iter()
         .filter(|(a, _, s)| !s.is_sealed() && *a < finish)
         .map(|(a, b, s)| {
             let pace = if s == Surface::Dirt { 0.7 } else { 0.8 };
-            (t.ai.along_line(a) / total, t.ai.along_line(b.min(finish)) / total, pace)
+            (v.ai.along_line(a) / total, v.ai.along_line(b.min(finish)) / total, pace)
         })
         .filter(|(a, b, _)| b > a)
         .collect();
-    hints.extend(t.ai.runoff_hints(t.ai.along_line(finish)));
+    hints.extend(v.ai.runoff_hints(v.ai.along_line(finish)));
     hints
 }
 
 /// The track's TV cameras in AC's axes, with an up vector square to each camera's direction.
-pub fn cameras_ini(t: &Track) -> String {
-    let n = t.cameras.len();
-    let cams: Vec<_> = t
+pub fn cameras_ini(v: &Variant) -> String {
+    let n = v.cameras.len();
+    let cams: Vec<_> = v
         .cameras
         .iter()
         .enumerate()
@@ -151,7 +151,7 @@ pub fn cameras_ini(t: &Track) -> String {
                 pos: ac_axes(c.pos),
                 forward: f,
                 up: up.map(|x| x / l),
-                span: gt_track::cameras::span_on_line(c, &t.ai, k == 0, k + 1 == n),
+                span: gt_track::cameras::span_on_line(c, &v.ai, k == 0, k + 1 == n),
                 fov: (c.min_fov, c.max_fov),
             }
         })
@@ -172,17 +172,43 @@ pub fn unsealed_share(p: &gt_mesh::Profile) -> f64 {
 
 pub struct Written {
     pub kn5_bytes: usize,
-    pub ai: AiLine,
-    pub pitboxes: usize,
+    /// Per variant: name, AI line, grid spots.
+    pub variants: Vec<(String, AiLine, usize)>,
+}
+
+/// Where a variant's files go: with one variant, the track's root (AC's single-layout folder);
+/// with more, AC's multi-layout folder (`<variant>/`, `ui/<variant>/`, `<id>_<variant>.kn5` and a
+/// `models_<variant>.ini` naming it). Each KN5 carries the full geometry and its variant's logic.
+struct Paths {
+    kn5: String,
+    data: String,
+    ui: String,
+    models_ini: Option<String>,
+}
+
+fn paths(t: &Track, v: &Variant) -> Paths {
+    if t.variants.len() == 1 {
+        Paths {
+            kn5: format!("{}.kn5", t.id),
+            data: String::new(),
+            ui: "ui/".into(),
+            models_ini: None,
+        }
+    } else {
+        Paths {
+            kn5: format!("{}_{}.kn5", t.id, v.name),
+            data: format!("{}/", v.name),
+            ui: format!("ui/{}/", v.name),
+            models_ini: Some(format!("models_{}.ini", v.name)),
+        }
+    }
 }
 
 /// Writes the AC track into `dir` (created if missing; files already there are replaced).
 pub fn write_track(dir: &Path, t: &Track) -> Result<Written> {
-    let dummies = dummies(t);
-    let pits = t.layout.grid.len();
     let (textures, materials) = materials(&t.images);
     let mut counters = HashMap::new();
-    let meshes = t
+    let meshes: Vec<Kn5Mesh> = t
         .meshes
         .iter()
         .map(|m| {
@@ -190,51 +216,83 @@ pub fn write_track(dir: &Path, t: &Track) -> Result<Written> {
             Kn5Mesh::from_neutral(name, material, m)
         })
         .collect();
-    let kn5 = Kn5 {
+    // One KN5 value for all variants: only the logic dummies differ between them.
+    let mut model = Kn5 {
         root: t.id.clone(),
         textures,
         materials,
         meshes,
-        dummies,
-    }
-    .to_bytes()?;
-    write(dir, &format!("{}.kn5", t.id), &kn5)?;
-
-    let line = AiLine::from_path(&t.ai);
-    write(dir, "ai/fast_lane.ai", ai::write(&line))?;
-    let hints = ai_hints(t);
-    write(dir, "data/ai_hints.ini", files::ai_hints_ini(&hints))?;
-    write(dir, "data/surfaces.ini", files::surfaces_ini())?;
-    write(dir, "data/lighting.ini", files::lighting_ini())?;
-    write(dir, "data/groove.ini", files::groove_ini())?;
-    if !t.cameras.is_empty() {
-        write(dir, "data/cameras.ini", cameras_ini(t))?;
-    }
-
-    let p = &t.profile;
-    let xz: Vec<(f64, f64)> = (0..p.len()).step_by(5).map(|i| (p.east[i], -p.north[i])).collect();
-    let (map_png, map_ini) = files::map(&xz)?;
-    write(dir, "map.png", map_png)?;
-    write(dir, "data/map.ini", map_ini)?;
-    let (outline, preview) = files::ui_images(&xz)?;
-    write(dir, "ui/outline.png", outline)?;
-    write(dir, "ui/preview.png", preview)?;
-    let m = &t.meta;
-    let ui = UiInfo {
-        name: &m.name,
-        description: &m.description,
-        country: &m.country,
-        city: &m.city,
-        lat: m.lat,
-        lon: m.lon,
-        length_m: m.length_m,
-        width_m: m.width_m,
-        pitboxes: pits,
-        version: env!("CARGO_PKG_VERSION"),
-        year: 2026,
-        unsealed: unsealed_share(&t.profile),
+        dummies: Vec::new(),
     };
-    write(dir, "ui/ui_track.json", files::ui_track_json(&ui))?;
+    let mut written = Written {
+        kn5_bytes: 0,
+        variants: Vec::new(),
+    };
+    for v in &t.variants {
+        let at = paths(t, v);
+        let pits = v.layout.grid.len();
+        model.dummies = dummies(v);
+        let kn5 = model.to_bytes()?;
+        write(dir, &at.kn5, &kn5)?;
+        written.kn5_bytes += kn5.len();
+        if let Some(ini) = &at.models_ini {
+            write(
+                dir,
+                ini,
+                files::ini(&[(
+                    "MODEL_0".into(),
+                    vec![
+                        ("FILE", at.kn5.clone()),
+                        ("POSITION", "0,0,0".into()),
+                        ("ROTATION", "0,0,0".into()),
+                    ],
+                )]),
+            )?;
+        }
+
+        let d = &at.data;
+        let line = AiLine::from_path(&v.ai);
+        write(dir, &format!("{d}ai/fast_lane.ai"), ai::write(&line))?;
+        write(dir, &format!("{d}data/ai_hints.ini"), files::ai_hints_ini(&ai_hints(v)))?;
+        write(dir, &format!("{d}data/surfaces.ini"), files::surfaces_ini())?;
+        write(dir, &format!("{d}data/lighting.ini"), files::lighting_ini())?;
+        write(dir, &format!("{d}data/groove.ini"), files::groove_ini())?;
+        if !v.cameras.is_empty() {
+            write(dir, &format!("{d}data/cameras.ini"), cameras_ini(v))?;
+        }
+
+        // Map images in the variant's own order, so the start marker sits at its start.
+        let p = &v.profile;
+        let xz: Vec<(f64, f64)> = (0..p.len()).step_by(5).map(|i| (p.east[i], -p.north[i])).collect();
+        let (map_png, map_ini) = files::map(&xz)?;
+        write(dir, &format!("{d}map.png"), map_png)?;
+        write(dir, &format!("{d}data/map.ini"), map_ini)?;
+        let (outline, preview) = files::ui_images(&xz)?;
+        write(dir, &format!("{}outline.png", at.ui), outline)?;
+        write(dir, &format!("{}preview.png", at.ui), preview)?;
+        let m = &t.meta;
+        let name = if t.variants.len() == 1 && v.name == "forward" {
+            m.name.clone()
+        } else {
+            format!("{} ({})", m.name, v.name)
+        };
+        let ui = UiInfo {
+            name: &name,
+            description: &m.description,
+            country: &m.country,
+            city: &m.city,
+            lat: m.lat,
+            lon: m.lon,
+            length_m: m.length_m,
+            width_m: m.width_m,
+            pitboxes: pits,
+            version: env!("CARGO_PKG_VERSION"),
+            year: 2026,
+            unsealed: unsealed_share(p),
+        };
+        write(dir, &format!("{}ui_track.json", at.ui), files::ui_track_json(&ui))?;
+        written.variants.push((v.name.clone(), line, pits));
+    }
     write(dir, "ATTRIBUTION.txt", &t.attribution)?;
     write(dir, "centreline.geojson", &t.centreline_geojson)?;
     write(
@@ -242,19 +300,49 @@ pub fn write_track(dir: &Path, t: &Track) -> Result<Written> {
         crate::install::MARKER,
         format!("groundtruth {}\n", env!("CARGO_PKG_VERSION")),
     )?;
-    Ok(Written {
-        kn5_bytes: kn5.len(),
-        ai: line,
-        pitboxes: pits,
-    })
+    Ok(written)
 }
 
-/// Reads a written track back and checks what the game relies on: the KN5 parses, every physics mesh
-/// has a surface, each spawn and AI point stands just above a road triangle. Returns the problems found.
+/// The variants a written track folder holds, as (kn5 file, data prefix, ui prefix, name).
+fn written_variants(dir: &Path, id: &str) -> Result<Vec<(String, String, String, String)>> {
+    let mut out = Vec::new();
+    for entry in std::fs::read_dir(dir)? {
+        let name = entry?.file_name().to_string_lossy().into_owned();
+        if let Some(v) = name.strip_prefix("models_").and_then(|n| n.strip_suffix(".ini")) {
+            out.push((
+                format!("{id}_{v}.kn5"),
+                format!("{v}/"),
+                format!("ui/{v}/"),
+                v.to_string(),
+            ));
+        }
+    }
+    out.sort();
+    if out.is_empty() {
+        out.push((format!("{id}.kn5"), String::new(), "ui/".into(), "main".into()));
+    }
+    Ok(out)
+}
+
+/// Reads a written track back and checks what the game relies on, in every layout: the KN5 parses,
+/// every physics mesh has a surface, each spawn and AI point stands just above a road triangle.
+/// Returns the problems found, each prefixed with its layout when there are several.
 pub fn validate(dir: &Path, id: &str) -> Result<Vec<String>> {
+    let variants = written_variants(dir, id)?;
+    let several = variants.len() > 1;
     let mut problems = Vec::new();
-    let k = kn5::read(&std::fs::read(dir.join(format!("{id}.kn5")))?)?;
-    let surfaces = std::fs::read_to_string(dir.join("data/surfaces.ini"))?;
+    for (kn5_file, data, ui, name) in variants {
+        for p in validate_layout(dir, &kn5_file, &data, &ui)? {
+            problems.push(if several { format!("{name}: {p}") } else { p });
+        }
+    }
+    Ok(problems)
+}
+
+fn validate_layout(dir: &Path, kn5_file: &str, data: &str, ui: &str) -> Result<Vec<String>> {
+    let mut problems = Vec::new();
+    let k = kn5::read(&std::fs::read(dir.join(kn5_file))?)?;
+    let surfaces = std::fs::read_to_string(dir.join(format!("{data}data/surfaces.ini")))?;
     let keys: Vec<&str> = surfaces.lines().filter_map(|l| l.strip_prefix("KEY=")).collect();
     let roads: Vec<_> = k
         .nodes
@@ -302,7 +390,7 @@ pub fn validate(dir: &Path, id: &str) -> Result<Vec<String>> {
             None => problems.push(format!("{} is not over the road", n.name)),
         }
     }
-    let line = ai::read(&std::fs::read(dir.join("ai/fast_lane.ai"))?)?;
+    let line = ai::read(&std::fs::read(dir.join(format!("{data}ai/fast_lane.ai")))?)?;
     if !line.length.windows(2).all(|w| w[1] > w[0]) {
         problems.push("AI line distances don't increase".into());
     }
@@ -313,7 +401,8 @@ pub fn validate(dir: &Path, id: &str) -> Result<Vec<String>> {
             None => problems.push(format!("AI point {i} is not over the road")),
         }
     }
-    let ui: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(dir.join("ui/ui_track.json"))?)?;
+    let ui: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(dir.join(format!("{ui}ui_track.json")))?)?;
     let pits = k.nodes.iter().filter(|n| n.name.starts_with("AC_PIT_")).count();
     if ui["pitboxes"] != serde_json::Value::String(pits.to_string()) {
         problems.push(format!(
@@ -374,23 +463,30 @@ mod tests {
             width_m: (6.5, 6.5),
             roads: vec![],
         };
-        let mut t = Track::new(
-            "test_road".into(),
-            meta,
-            p,
-            h_ref,
-            meshes,
-            vec![],
-            "test".into(),
-            "{}".into(),
-        )
-        .unwrap();
-        t.cameras = gt_track::cameras::plan(&t.profile, t.h_ref, |_, _| 200.0, |_, _| false);
+        let build = |directions| {
+            let mut t = Track::new(
+                "test_road".into(),
+                meta.clone(),
+                p.clone(),
+                h_ref,
+                meshes.clone(),
+                vec![],
+                "test".into(),
+                "{}".into(),
+                directions,
+            )
+            .unwrap();
+            for v in &mut t.variants {
+                v.cameras = gt_track::cameras::plan(&v.profile, t.h_ref, |_, _| 200.0, |_, _| false);
+            }
+            t
+        };
+        let t = build(gt_track::Directions::Forward);
         let dir = std::env::temp_dir()
             .join(format!("gt-test-{}", std::process::id()))
             .join("test_road");
         let written = write_track(&dir, &t).unwrap();
-        assert_eq!(written.pitboxes, 5);
+        assert_eq!(written.variants[0].2, 5);
         let k = kn5::read(&std::fs::read(dir.join("test_road.kn5")).unwrap()).unwrap();
         let names: Vec<&str> = k.nodes.iter().map(|n| n.name.as_str()).collect();
         for want in [
@@ -419,6 +515,30 @@ mod tests {
         let ui = std::fs::read_to_string(dir.join("ui/ui_track.json")).unwrap();
         assert!(ui.contains("\"rally\""), "{ui}");
         let problems = validate(&dir, "test_road").unwrap();
+        assert!(problems.is_empty(), "{problems:#?}");
+
+        // Both ways: AC's multi-layout folder, each layout valid on its own.
+        let both = build(gt_track::Directions::Both);
+        let dir2 = dir.parent().unwrap().join("test_road_both");
+        write_track(&dir2, &both).unwrap();
+        for f in [
+            "test_road_forward.kn5",
+            "test_road_reverse.kn5",
+            "models_forward.ini",
+            "models_reverse.ini",
+            "forward/ai/fast_lane.ai",
+            "reverse/data/cameras.ini",
+            "ui/reverse/ui_track.json",
+            "reverse/map.png",
+        ] {
+            assert!(dir2.join(f).exists(), "{f} missing");
+        }
+        assert!(!dir2.join("test_road.kn5").exists());
+        let models = std::fs::read_to_string(dir2.join("models_reverse.ini")).unwrap();
+        assert!(models.contains("FILE=test_road_reverse.kn5"), "{models}");
+        let ui = std::fs::read_to_string(dir2.join("ui/reverse/ui_track.json")).unwrap();
+        assert!(ui.contains("Test road (reverse)"), "{ui}");
+        let problems = validate(&dir2, "test_road").unwrap();
         std::fs::remove_dir_all(dir.parent().unwrap()).ok();
         assert!(problems.is_empty(), "{problems:#?}");
     }

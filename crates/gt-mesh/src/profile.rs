@@ -139,6 +139,24 @@ impl Profile {
         values[i] * (1.0 - t) + values[i + 1] * t
     }
 
+    /// The same road driven the other way: stations in reverse order, distances from the other end,
+    /// headings and curvature flipped (a left-hander becomes a right-hander).
+    pub fn reversed(&self) -> Self {
+        let len = self.length();
+        let rev = |v: &Vec<f64>| v.iter().rev().copied().collect::<Vec<f64>>();
+        Self {
+            s: self.s.iter().rev().map(|s| len - s).collect(),
+            east: rev(&self.east),
+            north: rev(&self.north),
+            height: rev(&self.height),
+            width: rev(&self.width),
+            tangent: self.tangent.iter().rev().map(|&(e, n)| (-e, -n)).collect(),
+            curvature: self.curvature.iter().rev().map(|c| -c).collect(),
+            segment: self.segment.iter().rev().copied().collect(),
+            surface: self.surface.iter().rev().copied().collect(),
+        }
+    }
+
     /// Sets each station's surface from its input segment's, then merges runs shorter than
     /// `MIN_SURFACE_RUN_M` into their longer neighbour, shortest first.
     pub fn set_surfaces(&mut self, segment_surface: &[Surface]) {
@@ -243,6 +261,34 @@ pub fn smooth(v: &[f64], sigma: f64) -> Vec<f64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reversing_flips_order_headings_and_bends() {
+        let mut pts = vec![(0.0, 0.0), (200.0, 0.0)];
+        for k in 1..=90 {
+            let a = (k as f64).to_radians();
+            pts.push((200.0 + 50.0 * a.sin(), 50.0 - 50.0 * a.cos()));
+        }
+        pts.push((250.0, 300.0));
+        let p = Profile::build(&pts, &vec![6.0; pts.len() - 1], |e, n| e + n);
+        let r = p.reversed();
+        assert_eq!(r.len(), p.len());
+        assert_eq!(r.s[0], 0.0);
+        assert!((r.length() - p.length()).abs() < 1e-9);
+        assert_eq!(
+            (r.east[0], r.north[0]),
+            (*p.east.last().unwrap(), *p.north.last().unwrap())
+        );
+        assert!(r.s.windows(2).all(|w| w[1] > w[0]));
+        // A left-hander forward is a right-hander backward, at the same place.
+        let k = p.len() / 2;
+        assert!((r.curvature[p.len() - 1 - k] + p.curvature[k]).abs() < 1e-12);
+        assert_eq!(
+            r.tangent[0],
+            (-p.tangent.last().unwrap().0, -p.tangent.last().unwrap().1)
+        );
+        assert!((r.reversed().east[k] - p.east[k]).abs() < 1e-12);
+    }
 
     #[test]
     fn short_surface_runs_join_their_longer_neighbour() {

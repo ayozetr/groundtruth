@@ -30,20 +30,53 @@ pub struct Meta {
     pub roads: Vec<String>,
 }
 
+/// One way of driving the road: its own start and finish, grid, AI path and cameras.
+pub struct Variant {
+    /// `forward` (the way the road was asked for) or `reverse`.
+    pub name: String,
+    /// The road in this variant's driving order.
+    pub profile: Profile,
+    pub layout: Layout,
+    pub ai: AiPath,
+    /// Replay cameras; empty until the caller plans them (they need the ground).
+    pub cameras: Vec<cameras::TvCamera>,
+}
+
+impl Variant {
+    fn new(name: &str, profile: Profile, h_ref: f64) -> Self {
+        let layout = Layout::plan(&profile, h_ref);
+        let ai = AiPath::build(&profile, h_ref);
+        Self {
+            name: name.into(),
+            profile,
+            layout,
+            ai,
+            cameras: Vec::new(),
+        }
+    }
+}
+
+/// Which ways the road is driven.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Directions {
+    Forward,
+    Reverse,
+    Both,
+}
+
 pub struct Track {
     /// Folder and file name: lowercase ASCII letters, digits and underscores.
     pub id: String,
     pub meta: Meta,
+    /// The road as built, in the forward direction; the geometry follows it.
     pub profile: Profile,
     /// Subtracted from every height, so the start is near 0.
     pub h_ref: f64,
     pub meshes: Vec<Mesh>,
     /// Images meshes refer to by index (`Mesh::image`): orthophotos of terrain tiles.
     pub images: Vec<Image>,
-    pub layout: Layout,
-    pub ai: AiPath,
-    /// Replay cameras; empty until the caller plans them (they need the ground).
-    pub cameras: Vec<cameras::TvCamera>,
+    /// One or two ways of driving it, on the same geometry.
+    pub variants: Vec<Variant>,
     /// Data notices every export must carry.
     pub attribution: String,
     /// The OSM-derived centreline (ODbL asks for it to ship with derived works).
@@ -62,6 +95,7 @@ impl Track {
         images: Vec<Image>,
         attribution: String,
         centreline_geojson: String,
+        directions: Directions,
     ) -> anyhow::Result<Self> {
         anyhow::ensure!(
             !id.is_empty()
@@ -80,8 +114,13 @@ impl Track {
             meshes.iter().filter_map(|m| m.image).all(|i| i < images.len()),
             "a mesh refers to a missing image"
         );
-        let layout = Layout::plan(&profile, h_ref);
-        let ai = AiPath::build(&profile, h_ref);
+        let mut variants = Vec::new();
+        if directions != Directions::Reverse {
+            variants.push(Variant::new("forward", profile.clone(), h_ref));
+        }
+        if directions != Directions::Forward {
+            variants.push(Variant::new("reverse", profile.reversed(), h_ref));
+        }
         Ok(Self {
             id,
             meta,
@@ -89,9 +128,7 @@ impl Track {
             h_ref,
             meshes,
             images,
-            layout,
-            ai,
-            cameras: Vec::new(),
+            variants,
             attribution,
             centreline_geojson,
         })
@@ -137,8 +174,22 @@ pub(crate) mod tests {
             vec![],
             "test".into(),
             "{}".into(),
+            Directions::Both,
         )
         .unwrap()
+    }
+
+    #[test]
+    fn both_directions_share_the_geometry_and_run_opposite_ways() {
+        let t = sample();
+        assert_eq!(t.variants.len(), 2);
+        let (f, r) = (&t.variants[0], &t.variants[1]);
+        assert_eq!((f.name.as_str(), r.name.as_str()), ("forward", "reverse"));
+        // Reverse starts where forward ends, and its grid stands near the far end.
+        let end = (f.profile.east.last().unwrap(), f.profile.north.last().unwrap());
+        assert_eq!((&r.profile.east[0], &r.profile.north[0]), end);
+        let g = r.layout.grid[0].pos;
+        assert!(((g[0] as f64 - end.0).hypot(g[1] as f64 - end.1) - 42.0).abs() < 2.0);
     }
 
     #[test]
@@ -154,7 +205,8 @@ pub(crate) mod tests {
                 vec![],
                 vec![],
                 String::new(),
-                String::new()
+                String::new(),
+                Directions::Forward
             )
             .is_err()
         );
@@ -167,7 +219,8 @@ pub(crate) mod tests {
                 vec![],
                 vec![],
                 String::new(),
-                String::new()
+                String::new(),
+                Directions::Forward
             )
             .is_err()
         );

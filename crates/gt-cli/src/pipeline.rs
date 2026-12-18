@@ -34,6 +34,7 @@ pub struct Options {
     pub tree_reach: f64,
     pub buildings: bool,
     pub building_reach: f64,
+    pub directions: gt_track::Directions,
 }
 
 /// Trees are drawn out to this distance from the camera.
@@ -510,7 +511,22 @@ pub fn generate(o: &Options) -> Result<Option<PathBuf>> {
         roads: names.clone(),
     };
     let centreline = geojson(&r, &names);
-    let mut track = Track::new(id.clone(), meta, p, h_ref, meshes, images, attribution, centreline)?;
+    // An existing folder in the other shape (one layout or several) would keep stale files.
+    let dir = o.out.join(&id);
+    if dir.join(gt_ac::install::MARKER).exists() {
+        std::fs::remove_dir_all(&dir).with_context(|| format!("clearing {}", dir.display()))?;
+    }
+    let mut track = Track::new(
+        id.clone(),
+        meta,
+        p,
+        h_ref,
+        meshes,
+        images,
+        attribution,
+        centreline,
+        o.directions,
+    )?;
     let idx = terrain::StationIndex::new(&track.profile);
     let blocked = |e: f64, n: f64| {
         trunks.iter().any(|&(x, y)| (x - e).hypot(y - n) < 3.0)
@@ -518,35 +534,38 @@ pub fn generate(o: &Options) -> Result<Option<PathBuf>> {
                 .iter()
                 .any(|ring| inside(ring, e, n) || ring.iter().any(|&(x, y)| (x - e).hypot(y - n) < 3.0))
     };
-    track.cameras = gt_track::cameras::plan(
-        &track.profile,
-        track.h_ref,
-        |e, n| terrain::ground_height(&track.profile, &idx, e, n, height(e, n)),
-        blocked,
-    );
-    println!("cameras: {} TV cameras", track.cameras.len());
+    let ground = |e: f64, n: f64| terrain::ground_height(&track.profile, &idx, e, n, height(e, n));
+    let cams: Vec<_> = track
+        .variants
+        .iter()
+        .map(|v| gt_track::cameras::plan(&v.profile, track.h_ref, ground, &blocked))
+        .collect();
+    for (v, c) in track.variants.iter_mut().zip(cams) {
+        println!("cameras: {} TV cameras ({})", c.len(), v.name);
+        v.cameras = c;
+    }
 
     let mut ac_dir = None;
     for format in &o.formats {
         match format {
             Format::Ac => {
-                let dir = o.out.join(&id);
                 let written =
                     gt_ac::track::write_track(&dir, &track).with_context(|| format!("writing {}", dir.display()))?;
                 println!(
-                    "ac: {} ({:.1} MB KN5, {} AI points, {} grid spots)",
+                    "ac: {} ({:.1} MB of KN5)",
                     dir.display(),
-                    written.kn5_bytes as f64 / 1e6,
-                    written.ai.pos.len(),
-                    written.pitboxes
+                    written.kn5_bytes as f64 / 1e6
                 );
+                for (name, line, pits) in &written.variants {
+                    println!("ac: {name}: {} AI points, {pits} grid spots", line.pos.len());
+                }
                 let problems = gt_ac::track::validate(&dir, &id)?;
                 for pr in &problems {
                     println!("problem: {pr}");
                 }
                 anyhow::ensure!(problems.is_empty(), "the AC track failed validation");
                 println!("ac: validation ok");
-                ac_dir = Some(dir);
+                ac_dir = Some(dir.clone());
             }
             Format::Gltf => {
                 std::fs::create_dir_all(&o.out)?;

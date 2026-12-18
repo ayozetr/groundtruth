@@ -40,9 +40,12 @@ pub fn track_json(t: &Track) -> String {
             "note": "z is height above sea level minus height_offset_m",
         },
         "centreline": {"columns": ["s", "x", "y", "z", "width"], "rows": centreline},
-        "layout": t.layout,
-        "ai": t.ai,
-        "cameras": t.cameras,
+        "variants": t.variants.iter().map(|v| json!({
+            "name": v.name,
+            "layout": v.layout,
+            "ai": v.ai,
+            "cameras": v.cameras,
+        })).collect::<Vec<_>>(),
         "meshes": meshes,
         "attribution": t.attribution,
     }))
@@ -58,7 +61,7 @@ mod tests {
     fn json_has_the_layout_and_centreline() {
         let t = sample();
         let v: serde_json::Value = serde_json::from_str(&track_json(&t)).unwrap();
-        assert_eq!(v["layout"]["grid"].as_array().unwrap().len(), 5);
+        assert_eq!(v["variants"][0]["layout"]["grid"].as_array().unwrap().len(), 5);
         assert!(v["centreline"]["rows"].as_array().unwrap().len() > 100);
         assert_eq!(v["meshes"][0]["kind"], "road");
     }
