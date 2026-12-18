@@ -20,7 +20,9 @@ pub fn pine() -> Image {
             let (u, v) = ((x as f32 + 0.5) / w as f32 - 0.5, (y as f32 + 0.5) / h as f32);
             // The crown from v = 0.02 (top) to 0.85, widest near the bottom; tiers of branches make
             // the edge ragged.
-            let crown = if (0.02..0.85).contains(&v) {
+            // The crown's lower edge is ragged: lowest branches hang to different depths.
+            let bottom = 0.76 + 0.1 * hash(x / 10, 0, 5);
+            let crown = if (0.02..bottom).contains(&v) {
                 let t = (v - 0.02) / 0.83;
                 let tier = 0.75 + 0.25 * ((t * 9.0).fract());
                 let edge = 0.46 * t.powf(0.8) * tier * (0.9 + 0.2 * hash(y / 6, x / 6, 3));
@@ -57,6 +59,17 @@ mod tests {
         let p = pine();
         assert_eq!((p.width, p.height), (256, 512));
         assert_eq!(p.get(128, 300)[3], 255, "crown");
+        // The lower edge isn't one straight row (columns clear of the trunk).
+        let lowest: Vec<u32> = (40..216)
+            .step_by(8)
+            .filter(|x| !(110..146).contains(x))
+            .filter_map(|x| (0..512).rev().find(|&y| p.get(x, y)[3] == 255))
+            .collect();
+        assert!(lowest.len() > 10, "{lowest:?}");
+        assert!(
+            lowest.iter().max().unwrap() - lowest.iter().min().unwrap() > 10,
+            "{lowest:?}"
+        );
         assert_eq!(p.get(128, 500)[3], 255, "trunk");
         assert_eq!(p.get(2, 2)[3], 0, "corner");
         assert_eq!(p.get(10, 505)[3], 0, "beside the trunk");
