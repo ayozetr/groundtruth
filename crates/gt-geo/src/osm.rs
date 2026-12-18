@@ -178,6 +178,91 @@ pub fn reject(body: &[u8]) -> Option<String> {
     }
 }
 
+/// A building from OSM: its outline and how many floors it rises.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Building {
+    pub outline: Vec<LatLon>,
+    pub floors: u32,
+}
+
+/// Floors from a building's tags: `building:levels`, else `height` at 3 m a floor, else a
+/// default by kind (checked on a real answer around Sintra, 2026-12-18: 4 of 235 buildings had
+/// levels, none a height). `None` for structures without walls to draw.
+pub fn building_floors(tags: &HashMap<String, String>) -> Option<u32> {
+    let kind = tags.get("building").map(String::as_str).unwrap_or("yes");
+    if matches!(
+        kind,
+        "roof" | "carport" | "collapsed" | "ruins" | "construction" | "no" | "proposed" | "destroyed"
+    ) {
+        return None;
+    }
+    let number = |k: &str| {
+        tags.get(k).and_then(|v| {
+            v.trim()
+                .trim_end_matches('m')
+                .trim()
+                .replace(',', ".")
+                .parse::<f64>()
+                .ok()
+        })
+    };
+    if let Some(l) = number("building:levels").filter(|l| *l >= 1.0) {
+        return Some(l.round().min(60.0) as u32);
+    }
+    if let Some(h) = number("height").filter(|h| *h >= 2.0) {
+        return Some((h / 3.0).round().clamp(1.0, 60.0) as u32);
+    }
+    Some(match kind {
+        "garage" | "garages" | "shed" | "hut" | "cabin" | "kiosk" | "barn" | "farm_auxiliary" | "greenhouse" => 1,
+        "apartments" | "hotel" | "office" | "commercial" => 4,
+        "industrial" | "warehouse" | "retail" | "supermarket" => 2,
+        _ => 2,
+    })
+}
+
+pub fn buildings_query(route: &[LatLon], margin_m: f64) -> String {
+    // Overpass's `around` takes a polyline; points every ~100 m keep the query short.
+    let mut pts = Vec::new();
+    let mut last: Option<LatLon> = None;
+    for p in route {
+        if last.is_none_or(|l| (p.lat - l.lat).hypot((p.lon - l.lon) * p.lat.to_radians().cos()) * 111_320.0 > 100.0) {
+            pts.push(*p);
+            last = Some(*p);
+        }
+    }
+    if let (Some(a), Some(b)) = (pts.last(), route.last())
+        && a != b
+    {
+        pts.push(*b);
+    }
+    let line: Vec<String> = pts.iter().map(|p| format!("{:.6},{:.6}", p.lat, p.lon)).collect();
+    format!(
+        "[out:json][timeout:180];way[\"building\"](around:{margin_m:.0},{});(._;>;);out body;",
+        line.join(",")
+    )
+}
+
+/// Buildings within `margin_m` of the route (outer ways only; multipolygon relations are left out).
+pub fn fetch_buildings(client: &Client, route: &[LatLon], margin_m: f64) -> Result<Vec<Building>> {
+    let body = client.post_form(
+        "overpass",
+        OVERPASS_URLS,
+        &[("data", &buildings_query(route, margin_m))],
+        reject,
+    )?;
+    let data = parse(&body)?;
+    Ok(data
+        .ways
+        .iter()
+        .filter(|w| w.nodes.len() >= 4 && w.nodes.first() == w.nodes.last())
+        .filter_map(|w| {
+            let floors = building_floors(&w.tags)?;
+            let outline = w.nodes[..w.nodes.len() - 1].iter().map(|n| data.nodes[n]).collect();
+            Some(Building { outline, floors })
+        })
+        .collect())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -219,5 +304,38 @@ mod tests {
         });
         assert!(q.contains("(1.000000,2.000000,3.000000,4.000000)"));
         assert!(q.contains("tertiary|tertiary_link"));
+    }
+
+    #[test]
+    fn floors_from_building_tags() {
+        let tags = |kv: &[(&str, &str)]| kv.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
+        assert_eq!(building_floors(&tags(&[("building", "yes")])), Some(2));
+        assert_eq!(building_floors(&tags(&[("building", "garage")])), Some(1));
+        assert_eq!(building_floors(&tags(&[("building", "apartments")])), Some(4));
+        assert_eq!(
+            building_floors(&tags(&[("building", "house"), ("building:levels", "3")])),
+            Some(3)
+        );
+        assert_eq!(
+            building_floors(&tags(&[("building", "yes"), ("height", "12.5 m")])),
+            Some(4)
+        );
+        assert_eq!(building_floors(&tags(&[("building", "roof")])), None);
+    }
+
+    #[test]
+    fn building_query_follows_the_route_sparsely() {
+        let route: Vec<LatLon> = (0..=100)
+            .map(|k| LatLon::new(38.79 + k as f64 * 0.0001, -9.39))
+            .collect();
+        let q = buildings_query(&route, 120.0);
+        assert!(
+            q.starts_with("[out:json][timeout:180];way[\"building\"](around:120,38.790000,-9.390000,"),
+            "{q}"
+        );
+        // ~1.1 km of route: about a dozen points, the last one included.
+        let n = q.matches(",-9.390000").count();
+        assert!((10..=14).contains(&n), "{n} points");
+        assert!(q.contains("38.800000,-9.390000);"), "{q}");
     }
 }

@@ -138,6 +138,8 @@ pub enum Format {
     Gltf,
 }
 
+const OSM_BUILDINGS_ATTRIBUTION: &str = "Buildings: © OpenStreetMap contributors, ODbL; floors from building:levels or height where mapped, else a default by kind.";
+
 const OSM_ATTRIBUTION: &str = "Roads: © OpenStreetMap contributors, available under the Open Database Licence \
 (ODbL), https://www.openstreetmap.org/copyright. The road centreline this track was built from is in \
 centreline.geojson, under the ODbL.";
@@ -390,18 +392,33 @@ pub fn generate(o: &Options) -> Result<Option<PathBuf>> {
     let mut obstacles: Vec<Vec<(f64, f64)>> = Vec::new();
     let mut trunks: Vec<(f64, f64)> = Vec::new();
     let mut building_count = 0;
-    if o.buildings && r.points.iter().all(|p| mdt::in_spain(*p)) {
+    let mut building_source = None;
+    if o.buildings {
         let reach = o.building_reach.min(o.reach - 10.0);
-        let parts = catastro::load(&client, &r.points, reach, |k, n| {
-            if k == 1 || k == n || k % 10 == 0 {
-                println!("buildings: Catastro tile {k}/{n}");
-            }
-        })?;
-        let footprints: Vec<gt_mesh::buildings::Footprint> = parts
+        // The Catastro in Spain (real floor counts); OSM elsewhere.
+        let outlines: Vec<(Vec<LatLon>, u32)> = if r.points.iter().all(|p| mdt::in_spain(*p)) {
+            building_source = Some(CATASTRO_ATTRIBUTION);
+            catastro::load(&client, &r.points, reach, |k, n| {
+                if k == 1 || k == n || k % 10 == 0 {
+                    println!("buildings: Catastro tile {k}/{n}");
+                }
+            })?
+            .into_iter()
+            .map(|part| (part.outline, part.floors))
+            .collect()
+        } else {
+            println!("buildings: asking Overpass for OSM buildings");
+            building_source = Some(OSM_BUILDINGS_ATTRIBUTION);
+            osm::fetch_buildings(&client, &r.points, reach)?
+                .into_iter()
+                .map(|b| (b.outline, b.floors))
+                .collect()
+        };
+        let footprints: Vec<gt_mesh::buildings::Footprint> = outlines
             .iter()
-            .map(|part| gt_mesh::buildings::Footprint {
-                ring: part.outline.iter().map(|q| frame.to_en(*q)).collect(),
-                floors: part.floors.min(30),
+            .map(|(outline, floors)| gt_mesh::buildings::Footprint {
+                ring: outline.iter().map(|q| frame.to_en(*q)).collect(),
+                floors: (*floors).min(30),
             })
             .collect();
         let (kept, on_road) = gt_mesh::buildings::keep_off_road(&p, footprints, reach, 1.0);
@@ -433,6 +450,8 @@ pub fn generate(o: &Options) -> Result<Option<PathBuf>> {
             &p,
             spec,
             |e, n| match wc.class(frame.to_latlon(e, n)) {
+                // Not inside a building: WorldCover's 10 m cells mix trees and roofs.
+                Ok(_) if obstacles.iter().any(|ring| inside(ring, e, n)) => false,
                 Ok(c) => c == Some(TREE_COVER),
                 Err(err) => {
                     failure.get_or_insert(err);
@@ -492,7 +511,7 @@ pub fn generate(o: &Options) -> Result<Option<PathBuf>> {
             (elevation.mdt05.is_some(), MDT05_ATTRIBUTION),
             (!images.is_empty(), PNOA_ATTRIBUTION),
             (tree_count > 0, WORLDCOVER_ATTRIBUTION),
-            (building_count > 0, CATASTRO_ATTRIBUTION),
+            (building_count > 0, building_source.unwrap_or_default()),
         ]
         .iter()
         .filter(|(used, _)| *used)

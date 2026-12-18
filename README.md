@@ -26,9 +26,10 @@ attribution each one carries.
   drawn by our own code, as tall as the canopy measured in Spain (surface model minus terrain
   model), 12 m elsewhere; culled beyond 1.2 km. Trees within 20 m of the road have an invisible
   solid trunk.
-- In Spain, buildings from the Catastro out to 150 m: each part of a building raised to its own
-  floor count (3 m a floor), standing on the terrain, with a window-bay facade and a flat roof;
-  solid walls in AC. Buildings touching the road or its verges are left out.
+- Buildings out to 150 m: in Spain from the Catastro, each part raised to its own floor count;
+  elsewhere from OSM (`building:levels` or `height` where mapped, else a default by kind). 3 m a
+  floor, standing on the terrain, window-bay facade, flat roof, solid walls in AC. Buildings
+  touching the road or its verges are left out.
 - TV replay cameras every ~220 m: beside the road on the outside of the bends, 3.5 m up, aimed
   back at the oncoming cars, kept out of buildings and trees.
 - Textures in DXT1.
@@ -37,7 +38,7 @@ attribution each one carries.
   finish.
 - `map.png`, the UI images and `ui_track.json` for the game and Content Manager.
 
-Not yet: buildings outside Spain, signs, barriers, junctions with side roads, a racing line, a GUI.
+Not yet: signs, barriers, junctions with side roads, a racing line, a GUI.
 
 The track is built once in a game-neutral form and each game has its own exporter. Assetto Corsa is
 the first; Assetto Corsa Rally and AC EVO are planned.
@@ -99,7 +100,7 @@ Options for `generate`:
 | `--trees` | `auto` | `auto` (trees where WorldCover maps forest), `none` |
 | `--tree-spacing` | 7 | Mean metres between trees in a forest |
 | `--tree-reach` | 120 | Trees stand up to this far from the road |
-| `--buildings` | `auto` | `auto` (Catastro buildings when the route is in Spain), `none` |
+| `--buildings` | `auto` | `auto` (Catastro in Spain, OSM elsewhere), `none` |
 | `--building-reach` | 150 | Buildings stand up to this far from the road |
 | `--layouts` | `forward` | `forward`, `reverse`, or `both` (an AC track with two layouts, each its own start, AI line and cameras) |
 | `--reach` | 250 | Metres of terrain either side of the road |

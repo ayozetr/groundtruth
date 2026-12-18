@@ -25,7 +25,8 @@ Tracks built by Groundtruth contain data from these sources. Each track's `ATTRI
 the notices below.
 
 - **OpenStreetMap** road geometry and tags: © OpenStreetMap contributors, Open Database Licence
-  (ODbL 1.0). Each track ships the centreline it was built from as `centreline.geojson`.
+  (ODbL 1.0). Each track ships the centreline it was built from as `centreline.geojson`. Outside
+  Spain, building outlines too.
 - **IGN MDT05** elevation, Spain (when used): © Instituto Geográfico Nacional de España (CNIG),
   CC BY 4.0, fetched from the IGN's WCS service (`servicios.idee.es/wcs-inspire/mdt`).
 - **PNOA orthophoto**, Spain (when used): © Instituto Geográfico Nacional de España (CNIG),
