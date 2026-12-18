@@ -1,6 +1,7 @@
 //! From waypoints to a neutral track, then to each requested format.
 
 use anyhow::{Context, Result};
+use gt_geo::catastro::{self, CATASTRO_ATTRIBUTION};
 use gt_geo::dem::{COPERNICUS_ATTRIBUTION, Dem};
 use gt_geo::http::Client;
 use gt_geo::landcover::{TREE_COVER, WORLDCOVER_ATTRIBUTION, WorldCover};
@@ -31,6 +32,8 @@ pub struct Options {
     pub trees: bool,
     pub tree_spacing: f64,
     pub tree_reach: f64,
+    pub buildings: bool,
+    pub building_reach: f64,
 }
 
 /// Trees are drawn out to this distance from the camera.
@@ -368,6 +371,34 @@ pub fn generate(o: &Options) -> Result<Option<PathBuf>> {
     );
     meshes.extend(ground);
 
+    let mut building_count = 0;
+    if o.buildings && r.points.iter().all(|p| mdt::in_spain(*p)) {
+        let reach = o.building_reach.min(o.reach - 10.0);
+        let parts = catastro::load(&client, &r.points, reach, |k, n| {
+            if k == 1 || k == n || k % 10 == 0 {
+                println!("buildings: Catastro tile {k}/{n}");
+            }
+        })?;
+        let footprints: Vec<gt_mesh::buildings::Footprint> = parts
+            .iter()
+            .map(|part| gt_mesh::buildings::Footprint {
+                ring: part.outline.iter().map(|q| frame.to_en(*q)).collect(),
+                floors: part.floors.min(30),
+            })
+            .collect();
+        let (kept, on_road) = gt_mesh::buildings::keep_off_road(&p, footprints, reach, 1.0);
+        building_count = kept.len();
+        let idx = terrain::StationIndex::new(&p);
+        let bm = gt_mesh::buildings::building_meshes(&kept, h_ref, |e, n| {
+            terrain::ground_height(&p, &idx, e, n, height(e, n))
+        });
+        println!(
+            "buildings: {building_count} parts within {reach:.0} m in {} meshes ({on_road} left out for touching the road)",
+            bm.len()
+        );
+        meshes.extend(bm);
+    }
+
     let mut tree_count = 0;
     if o.trees {
         println!("trees: reading ESA WorldCover");
@@ -439,6 +470,7 @@ pub fn generate(o: &Options) -> Result<Option<PathBuf>> {
             (elevation.mdt05.is_some(), MDT05_ATTRIBUTION),
             (!images.is_empty(), PNOA_ATTRIBUTION),
             (tree_count > 0, WORLDCOVER_ATTRIBUTION),
+            (building_count > 0, CATASTRO_ATTRIBUTION),
         ]
         .iter()
         .filter(|(used, _)| *used)

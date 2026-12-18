@@ -100,6 +100,40 @@ impl LocalFrame {
     }
 }
 
+/// The cell of a grid of `deg`-degree squares that holds `p`, as (row, column) from the equator and
+/// the meridian.
+pub fn grid_cell(p: LatLon, deg: f64) -> (i32, i32) {
+    ((p.lat / deg).floor() as i32, (p.lon / deg).floor() as i32)
+}
+
+/// The cells of a `deg`-degree grid within `margin_m` of a polyline, sampled every 50 m.
+pub fn cells_along(points: &[LatLon], margin_m: f64, deg: f64) -> std::collections::BTreeSet<(i32, i32)> {
+    let mut out = std::collections::BTreeSet::new();
+    let mut dense = Vec::new();
+    for w in points.windows(2) {
+        let (a, b) = (w[0], w[1]);
+        let d = ((b.lat - a.lat) * 111_320.0).hypot((b.lon - a.lon) * 111_320.0 * a.lat.to_radians().cos());
+        let n = (d / 50.0).ceil().max(1.0) as usize;
+        for k in 0..n {
+            let t = k as f64 / n as f64;
+            dense.push(LatLon::new(a.lat + (b.lat - a.lat) * t, a.lon + (b.lon - a.lon) * t));
+        }
+    }
+    dense.extend(points.last().copied());
+    for p in dense {
+        let dlat = margin_m / 111_320.0;
+        let dlon = margin_m / (111_320.0 * p.lat.to_radians().cos().max(1e-6));
+        let (s, w) = grid_cell(LatLon::new(p.lat - dlat, p.lon - dlon), deg);
+        let (n, e) = grid_cell(LatLon::new(p.lat + dlat, p.lon + dlon), deg);
+        for i in s..=n {
+            for j in w..=e {
+                out.insert((i, j));
+            }
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

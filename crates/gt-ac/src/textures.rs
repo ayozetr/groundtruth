@@ -100,6 +100,39 @@ pub fn dirt_road() -> Image {
     unsealed([108.0, 86.0, 62.0], 51, true)
 }
 
+/// One bay of a rendered, whitewashed facade, 3 m across and one 3 m floor up: plaster with a
+/// window (dark glass in a frame, a sill below) in the upper part, and grime near the ground line.
+pub fn facade() -> Image {
+    let s = 256u32;
+    let mut img = Image::new(s, s);
+    for y in 0..s {
+        for x in 0..s {
+            let (u, v) = ((x as f32 + 0.5) / s as f32, (y as f32 + 0.5) / s as f32);
+            let grain = fbm(u, v, 8, 61);
+            let mut c = shade([226.0, 220.0, 206.0], 0.9 + 0.12 * grain);
+            // Window: 1.2 m wide, 1.3 m tall, its top 0.5 m below the floor above.
+            let (wx, wy0, wy1) = ((u - 0.5).abs(), 0.17, 0.6);
+            if wx < 0.2 + 0.02 && v > wy0 - 0.02 && v < wy1 + 0.02 {
+                c = shade([200.0, 196.0, 186.0], 0.85 + 0.1 * grain); // frame
+            }
+            if wx < 0.2 && v > wy0 && v < wy1 {
+                let reflect = 0.35 + 0.25 * (1.0 - (v - wy0) / (wy1 - wy0)) + 0.1 * grain;
+                c = shade([70.0, 84.0, 96.0], reflect * 1.6);
+            }
+            if wx < 0.24 && (wy1 + 0.02..wy1 + 0.05).contains(&v) {
+                c = shade([180.0, 176.0, 168.0], 0.9); // sill
+            }
+            img.put(x, y, c);
+        }
+    }
+    img
+}
+
+/// A flat roof: grey concrete with darker patches.
+pub fn roof() -> Image {
+    textured(256, [128.0, 124.0, 118.0], 71, 0.35)
+}
+
 /// Short grass for the verges.
 pub fn grass() -> Image {
     textured(512, [74.0, 104.0, 46.0], 21, 0.35)

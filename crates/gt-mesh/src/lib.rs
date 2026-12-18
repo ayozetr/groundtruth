@@ -5,6 +5,7 @@
 //! counter-clockwise seen from their front, and meshes say what they are (`Kind`), not how a game
 //! names them. Each game's exporter converts axes and names.
 
+pub mod buildings;
 pub mod image;
 pub mod mesh;
 pub mod profile;

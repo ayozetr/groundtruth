@@ -77,6 +77,12 @@ enum Command {
         /// Trees stand up to this far from the road, metres.
         #[arg(long, default_value_t = 120.0)]
         tree_reach: f64,
+        /// Buildings from the Catastro (Spain only): auto (yes), none.
+        #[arg(long, value_enum, default_value = "auto")]
+        buildings: Trees,
+        /// Buildings stand up to this far from the road, metres.
+        #[arg(long, default_value_t = 150.0)]
+        building_reach: f64,
     },
     /// Copy a generated track folder into Assetto Corsa.
     Install {
@@ -91,6 +97,7 @@ enum Command {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
+/// Whether to add an optional layer (trees, buildings).
 enum Trees {
     Auto,
     None,
@@ -124,6 +131,8 @@ fn main() -> Result<()> {
             trees,
             tree_spacing,
             tree_reach,
+            buildings,
+            building_reach,
         } => {
             let mut waypoints = vec![from];
             waypoints.extend(via);
@@ -144,6 +153,8 @@ fn main() -> Result<()> {
                 trees: trees == Trees::Auto,
                 tree_spacing,
                 tree_reach,
+                buildings: buildings == Trees::Auto,
+                building_reach,
             })?;
             if install {
                 let dir = dir.ok_or_else(|| anyhow::anyhow!("--install needs the ac format"))?;

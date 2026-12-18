@@ -16,6 +16,10 @@ pub enum Kind {
     Wall,
     /// Trees: visual only, alpha-tested sprites.
     Tree,
+    /// Building walls: solid.
+    Building,
+    /// Building roofs: visual only.
+    Roof,
 }
 
 #[derive(Debug, Clone)]

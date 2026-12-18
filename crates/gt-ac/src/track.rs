@@ -49,6 +49,9 @@ fn ac_name(m: &Mesh, counters: &mut HashMap<Kind, usize>) -> (String, String) {
         Kind::Terrain => (format!("1GRASS_T{k:03}"), "terrain"),
         // No leading digit: visual only, cars pass through.
         Kind::Tree => (format!("TREES_{k:03}"), "tree"),
+        // WALL with a leading digit: solid, like the end walls.
+        Kind::Building => (format!("1WALL_BUILDING_{k:03}"), "facade"),
+        Kind::Roof => (format!("ROOF_{k:03}"), "roof"),
         Kind::Wall => (
             format!("1WALL_END_{}", m.name.trim_start_matches("wall_").to_ascii_uppercase()),
             "grass",
@@ -80,6 +83,8 @@ fn materials(images: &[gt_mesh::Image]) -> (Vec<(String, Vec<u8>)>, Vec<Material
         ),
         ("dirt_road.dds".to_string(), dds::encode_dxt1(&textures::dirt_road())),
         ("pine.dds".to_string(), dds::encode_dxt1(&gt_track::sprites::pine())),
+        ("facade.dds".to_string(), dds::encode_dxt1(&textures::facade())),
+        ("roof.dds".to_string(), dds::encode_dxt1(&textures::roof())),
     ];
     let mut materials = vec![
         Material::per_pixel("road", "road_marked.dds", 0.35, 0.42, 0.06, 28.0),
@@ -88,6 +93,8 @@ fn materials(images: &[gt_mesh::Image]) -> (Vec<(String, Vec<u8>)>, Vec<Material
         Material::per_pixel("gravel", "gravel_road.dds", 0.36, 0.44, 0.02, 15.0),
         Material::per_pixel("dirt", "dirt_road.dds", 0.36, 0.44, 0.01, 15.0),
         Material::tree("tree", "pine.dds"),
+        Material::per_pixel("facade", "facade.dds", 0.4, 0.5, 0.04, 10.0),
+        Material::per_pixel("roof", "roof.dds", 0.4, 0.5, 0.02, 10.0),
     ];
     for (i, img) in images.iter().enumerate() {
         let name = ortho_material(i);
