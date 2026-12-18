@@ -76,10 +76,32 @@ separate small package rather than by editing `content.kspkg`.
 `sdk.kspkg` holds `system\tracks.table` (the track registry) and shared track assets
 (`content\tracks\common_assets`: post-processing, curves, sky, overrides).
 
+### What an official track is made of
+
+Read from `content.kspkg`'s file table only (151,853 entries; 20 tracks, from about 2,300 files
+for Oulton Park and Laguna Seca to 24,650 for Eifel). Oulton Park, two layouts:
+
+| File | Size | What it seems to be |
+|---|---|---|
+| `oulton_park.track` | 99 B | The track's descriptor |
+| `oulton_park.scene` | 41 MB | The main scene: meshes and their placement |
+| `containers/layout_<l>.scene` + `.splinedata.json` | 0.2-0.9 MB | The layout's splines (centre, limits) |
+| `containers/spawnpoints_{grid,hotlap,pitlane,rolling_start_<l>}.scene` | 0.1-34 KB | Spawn points |
+| `containers/timelines_<l>.scene` | <1 KB | Timing lines |
+| `containers/tv2_cameras_<l>.scene`, `tvcam_<l>_set1.scene` | 3-6 KB | Replay cameras |
+| `containers/pitlane_{race,zones}.scene`, `marshalls_<l>.scene`, `big_screens.scene`, `fmod_*.scene` | | Pit lane, marshals, screens, sound |
+| `layouts/layout_<l>.ideal_line.aisplinedata`, `.pitlane.aisplinedata` | 0.4-1.2 MB | AI lines |
+| `layouts/layout_<l>.trackcontrolpoints` | 4-5 KB | Control points along the layout |
+| `dynamic_track/<l>.dynamictrackpresetcompressed` | 11 MB | Rubber/grip evolution (perhaps optional) |
+| `meshes/`, `materials/`, `textures/` (`.texture` + `.texturemips`), `irradiance_volumes/` | | Assets |
+
+Much of this maps onto the neutral track: layout splines, AI line, grid, hot-lap spawn, timing
+lines (gates), TV cameras. A point-to-point stage has no pit lane; what the game needs instead
+is the next thing to learn.
+
 ### Plan
 
-1. A `gt-evo` crate: `.kspkg` reader and writer, tested on our own packages and against
-   `sdk.kspkg`.
+1. Done: `gt-evo` reads and writes `.kspkg`, tested on our own packages and on `sdk.kspkg`.
 2. Schemas from the installed SDK at run time; messages encoded dynamically.
 3. Study one official track's files with those schemas.
 4. Write ours: geometry, surfaces, splines, grid, gates, AI line, registry; install into `mods`.
