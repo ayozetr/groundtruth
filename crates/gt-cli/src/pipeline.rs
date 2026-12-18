@@ -41,6 +41,18 @@ const TREE_VIEW_M: f32 = 1200.0;
 /// Canopy height when it can't be measured (outside Spain, or a sample that makes no sense).
 const DEFAULT_CANOPY_M: f64 = 12.0;
 
+/// Whether (e, n) lies inside a ring (even-odd rule).
+fn inside(ring: &[(f64, f64)], e: f64, n: f64) -> bool {
+    let mut c = false;
+    for k in 0..ring.len() {
+        let (a, b) = (ring[k], ring[(k + 1) % ring.len()]);
+        if (a.1 > n) != (b.1 > n) && e < a.0 + (n - a.1) * (b.0 - a.0) / (b.1 - a.1) {
+            c = !c;
+        }
+    }
+    c
+}
+
 /// Whether terrain tiles get an orthophoto.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
 pub enum OrthoSource {
@@ -371,6 +383,9 @@ pub fn generate(o: &Options) -> Result<Option<PathBuf>> {
     );
     meshes.extend(ground);
 
+    // Where cameras mustn't stand: building footprints, and trunks.
+    let mut obstacles: Vec<Vec<(f64, f64)>> = Vec::new();
+    let mut trunks: Vec<(f64, f64)> = Vec::new();
     let mut building_count = 0;
     if o.buildings && r.points.iter().all(|p| mdt::in_spain(*p)) {
         let reach = o.building_reach.min(o.reach - 10.0);
@@ -388,6 +403,7 @@ pub fn generate(o: &Options) -> Result<Option<PathBuf>> {
             .collect();
         let (kept, on_road) = gt_mesh::buildings::keep_off_road(&p, footprints, reach, 1.0);
         building_count = kept.len();
+        obstacles.extend(kept.iter().map(|f| f.ring.clone()));
         let idx = terrain::StationIndex::new(&p);
         let bm = gt_mesh::buildings::building_meshes(&kept, h_ref, |e, n| {
             terrain::ground_height(&p, &idx, e, n, height(e, n))
@@ -438,6 +454,7 @@ pub fn generate(o: &Options) -> Result<Option<PathBuf>> {
             return Err(err.context("reading WorldCover"));
         }
         tree_count = trees.len();
+        trunks.extend(trees.iter().map(|t| (t.east, t.north)));
         let tree_meshes = gt_mesh::trees::tree_meshes(&trees, h_ref, TREE_VIEW_M);
         println!("trees: {tree_count} in {} meshes", tree_meshes.len());
         meshes.extend(tree_meshes);
@@ -489,7 +506,21 @@ pub fn generate(o: &Options) -> Result<Option<PathBuf>> {
         roads: names.clone(),
     };
     let centreline = geojson(&r, &names);
-    let track = Track::new(id.clone(), meta, p, h_ref, meshes, images, attribution, centreline)?;
+    let mut track = Track::new(id.clone(), meta, p, h_ref, meshes, images, attribution, centreline)?;
+    let idx = terrain::StationIndex::new(&track.profile);
+    let blocked = |e: f64, n: f64| {
+        trunks.iter().any(|&(x, y)| (x - e).hypot(y - n) < 3.0)
+            || obstacles
+                .iter()
+                .any(|ring| inside(ring, e, n) || ring.iter().any(|&(x, y)| (x - e).hypot(y - n) < 3.0))
+    };
+    track.cameras = gt_track::cameras::plan(
+        &track.profile,
+        track.h_ref,
+        |e, n| terrain::ground_height(&track.profile, &idx, e, n, height(e, n)),
+        blocked,
+    );
+    println!("cameras: {} TV cameras", track.cameras.len());
 
     let mut ac_dir = None;
     for format in &o.formats {

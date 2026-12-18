@@ -42,6 +42,7 @@ pub fn track_json(t: &Track) -> String {
         "centreline": {"columns": ["s", "x", "y", "z", "width"], "rows": centreline},
         "layout": t.layout,
         "ai": t.ai,
+        "cameras": t.cameras,
         "meshes": meshes,
         "attribution": t.attribution,
     }))

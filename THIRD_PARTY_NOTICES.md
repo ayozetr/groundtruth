@@ -16,6 +16,9 @@ actools and others) in its `THIRD_PARTY_NOTICES.md`.
 Projects whose licences don't allow reuse (for example source-available or non-commercial ones)
 were not read.
 
+The keys of `data/cameras.ini` follow the AC modding community's descriptions in the OverTake.gg
+threads "Track Cameras - A tutorial" and "CamInfo"; no code was taken from them.
+
 ## Data
 
 Tracks built by Groundtruth contain data from these sources. Each track's `ATTRIBUTION.txt` carries

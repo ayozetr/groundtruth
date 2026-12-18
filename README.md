@@ -28,13 +28,15 @@ attribution each one carries.
 - In Spain, buildings from the Catastro out to 150 m: each part of a building raised to its own
   floor count (3 m a floor), standing on the terrain, with a window-bay facade and a flat roof;
   solid walls in AC. Buildings touching the road or its verges are left out.
+- TV replay cameras every ~220 m: beside the road on the outside of the bends, 3.5 m up, aimed
+  back at the oncoming cars, kept out of buildings and trees.
 - Textures in DXT1.
 - A start grid (up to 5 cars), timing gates, a hot-lap start, invisible walls at both ends.
 - An AI line along the centreline with a speed profile, and pace hints that stop the AI after the
   finish.
 - `map.png`, the UI images and `ui_track.json` for the game and Content Manager.
 
-Not yet: buildings outside Spain, signs, barriers, junctions with side roads, a racing line, cameras, a GUI.
+Not yet: buildings outside Spain, signs, barriers, junctions with side roads, a racing line, a GUI.
 
 The track is built once in a game-neutral form and each game has its own exporter. Assetto Corsa is
 the first; Assetto Corsa Rally and AC EVO are planned.

@@ -111,6 +111,65 @@ pub fn surfaces_ini() -> String {
     ])
 }
 
+/// `data/cameras.ini`: one TV camera set. Keys and their meaning as documented by the AC modding
+/// community (OverTake.gg "Track Cameras - A tutorial" and "CamInfo" threads): positions and
+/// directions in AC's axes, IN_POINT/OUT_POINT as fractions of the AI line chaining from 0 to 1,
+/// FOVs in degrees, IS_FIXED 0 to follow the car.
+/// One camera in AC's axes.
+pub struct AcCamera {
+    pub pos: [f32; 3],
+    pub forward: [f32; 3],
+    pub up: [f32; 3],
+    /// IN_POINT and OUT_POINT, fractions of the AI line.
+    pub span: (f64, f64),
+    pub fov: (f32, f32),
+}
+
+pub fn cameras_ini(set_name: &str, cams: &[AcCamera]) -> String {
+    let v3 = |v: [f32; 3]| format!("{:.4} ,{:.4} ,{:.4}", v[0], v[1], v[2]);
+    let mut sections = vec![(
+        "HEADER".to_string(),
+        vec![
+            ("VERSION", "3".to_string()),
+            ("CAMERA_COUNT", cams.len().to_string()),
+            ("SET_NAME", set_name.to_string()),
+        ],
+    )];
+    for (k, c) in cams.iter().enumerate() {
+        let (pos, fwd, up, (a, b), (min_fov, max_fov)) = (c.pos, c.forward, c.up, c.span, c.fov);
+        sections.push((
+            format!("CAMERA_{k}"),
+            vec![
+                ("NAME", format!("Camera {k}")),
+                ("POSITION", v3(pos)),
+                ("FORWARD", v3(fwd)),
+                ("UP", v3(up)),
+                ("MIN_FOV", format!("{min_fov:.0}")),
+                ("MAX_FOV", format!("{max_fov:.0}")),
+                ("FOV_GAMMA", "0.5".into()),
+                ("IN_POINT", format!("{a:.6}")),
+                ("OUT_POINT", format!("{b:.6}")),
+                ("SHADOW_SPLIT0", "50".into()),
+                ("SHADOW_SPLIT1", "250".into()),
+                ("SHADOW_SPLIT2", "1350".into()),
+                ("NEAR_PLANE", "0.5".into()),
+                ("FAR_PLANE", "5000".into()),
+                ("MIN_EXPOSURE", "0.35".into()),
+                ("MAX_EXPOSURE", "0.55".into()),
+                ("DOF_FACTOR", "0".into()),
+                ("DOF_RANGE", "100".into()),
+                ("DOF_FOCUS", "0".into()),
+                ("DOF_MANUAL", "0".into()),
+                ("SPLINE", String::new()),
+                ("SPLINE_ROTATION", "0".into()),
+                ("SPLINE_ANIMATION_LENGTH", "15".into()),
+                ("IS_FIXED", "0".into()),
+            ],
+        ));
+    }
+    ini(&sections)
+}
+
 pub fn lighting_ini() -> String {
     ini(&[(
         "LIGHTING".into(),

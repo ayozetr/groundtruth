@@ -134,6 +134,31 @@ pub fn ai_hints(t: &Track) -> Vec<(f64, f64, f64)> {
     hints
 }
 
+/// The track's TV cameras in AC's axes, with an up vector square to each camera's direction.
+pub fn cameras_ini(t: &Track) -> String {
+    let n = t.cameras.len();
+    let cams: Vec<_> = t
+        .cameras
+        .iter()
+        .enumerate()
+        .map(|(k, c)| {
+            let f = ac_axes(c.forward);
+            // World up less its share along the view direction, normalised.
+            let d = f[1];
+            let up = [-d * f[0], 1.0 - d * f[1], -d * f[2]];
+            let l = (up[0] * up[0] + up[1] * up[1] + up[2] * up[2]).sqrt().max(1e-6);
+            files::AcCamera {
+                pos: ac_axes(c.pos),
+                forward: f,
+                up: up.map(|x| x / l),
+                span: gt_track::cameras::span_on_line(c, &t.ai, k == 0, k + 1 == n),
+                fov: (c.min_fov, c.max_fov),
+            }
+        })
+        .collect();
+    files::cameras_ini("Groundtruth TV", &cams)
+}
+
 /// Share of the road's length that is unsealed.
 pub fn unsealed_share(p: &gt_mesh::Profile) -> f64 {
     let unsealed: f64 = p
@@ -182,6 +207,9 @@ pub fn write_track(dir: &Path, t: &Track) -> Result<Written> {
     write(dir, "data/surfaces.ini", files::surfaces_ini())?;
     write(dir, "data/lighting.ini", files::lighting_ini())?;
     write(dir, "data/groove.ini", files::groove_ini())?;
+    if !t.cameras.is_empty() {
+        write(dir, "data/cameras.ini", cameras_ini(t))?;
+    }
 
     let p = &t.profile;
     let xz: Vec<(f64, f64)> = (0..p.len()).step_by(5).map(|i| (p.east[i], -p.north[i])).collect();
@@ -346,7 +374,7 @@ mod tests {
             width_m: (6.5, 6.5),
             roads: vec![],
         };
-        let t = Track::new(
+        let mut t = Track::new(
             "test_road".into(),
             meta,
             p,
@@ -357,6 +385,7 @@ mod tests {
             "{}".into(),
         )
         .unwrap();
+        t.cameras = gt_track::cameras::plan(&t.profile, t.h_ref, |_, _| 200.0, |_, _| false);
         let dir = std::env::temp_dir()
             .join(format!("gt-test-{}", std::process::id()))
             .join("test_road");
@@ -378,6 +407,11 @@ mod tests {
             assert!(names.contains(&want), "{want} missing from {names:?}");
         }
         let hints = std::fs::read_to_string(dir.join("data/ai_hints.ini")).unwrap();
+        let cams = std::fs::read_to_string(dir.join("data/cameras.ini")).unwrap();
+        assert!(
+            cams.contains("CAMERA_COUNT=") && cams.contains("IN_POINT=0.000000") && cams.contains("OUT_POINT=1.000000"),
+            "{cams}"
+        );
         assert!(
             hints.contains("VALUE=0.8") && hints.contains("VALUE=0.7") && hints.contains("VALUE=0\r\n"),
             "{hints}"

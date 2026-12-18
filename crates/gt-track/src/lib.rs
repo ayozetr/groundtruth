@@ -3,6 +3,7 @@
 //! a common hand-off and for inspection.
 
 pub mod ai;
+pub mod cameras;
 pub mod gltf;
 pub mod json;
 pub mod layout;
@@ -41,6 +42,8 @@ pub struct Track {
     pub images: Vec<Image>,
     pub layout: Layout,
     pub ai: AiPath,
+    /// Replay cameras; empty until the caller plans them (they need the ground).
+    pub cameras: Vec<cameras::TvCamera>,
     /// Data notices every export must carry.
     pub attribution: String,
     /// The OSM-derived centreline (ODbL asks for it to ship with derived works).
@@ -88,6 +91,7 @@ impl Track {
             images,
             layout,
             ai,
+            cameras: Vec::new(),
             attribution,
             centreline_geojson,
         })
