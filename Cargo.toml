@@ -15,8 +15,13 @@ needless_range_loop = "allow"
 # A debug build stays quick to compile, but the heavy work (decoding images and terrain, building
 # and compressing meshes and textures) runs optimised: unoptimised, a track takes minutes, not
 # seconds.
+[profile.dev]
+# Line numbers in backtraces are enough; full debug info made a debug build 14 GB.
+debug = "line-tables-only"
+
 [profile.dev.package."*"]
 opt-level = 2
+debug = false
 
 [profile.dev.package.gt-geo]
 opt-level = 2
