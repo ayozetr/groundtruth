@@ -28,6 +28,9 @@ pub struct Mesh {
     pub triangles: Vec<[u32; 3]>,
     pub renderable: bool,
     pub cast_shadows: bool,
+    /// An image of its own (an orthophoto draped on a terrain tile), as an index into the track's
+    /// images, with the UVs mapping it; `None` uses the kind's own tiled texture.
+    pub image: Option<usize>,
 }
 
 impl Mesh {
@@ -41,6 +44,7 @@ impl Mesh {
             triangles: Vec::new(),
             renderable: true,
             cast_shadows: true,
+            image: None,
         }
     }
 

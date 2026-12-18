@@ -7,7 +7,7 @@ pub mod gltf;
 pub mod json;
 pub mod layout;
 
-use gt_mesh::{Mesh, Profile};
+use gt_mesh::{Image, Mesh, Profile};
 
 pub use ai::AiPath;
 pub use layout::{Layout, Pose};
@@ -36,6 +36,8 @@ pub struct Track {
     /// Subtracted from every height, so the start is near 0.
     pub h_ref: f64,
     pub meshes: Vec<Mesh>,
+    /// Images meshes refer to by index (`Mesh::image`): orthophotos of terrain tiles.
+    pub images: Vec<Image>,
     pub layout: Layout,
     pub ai: AiPath,
     /// Data notices every export must carry.
@@ -45,12 +47,15 @@ pub struct Track {
 }
 
 impl Track {
+    // Each argument is a different part of the track; a parameter struct would only move the list.
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
         id: String,
         meta: Meta,
         profile: Profile,
         h_ref: f64,
         meshes: Vec<Mesh>,
+        images: Vec<Image>,
         attribution: String,
         centreline_geojson: String,
     ) -> anyhow::Result<Self> {
@@ -67,6 +72,10 @@ impl Track {
             profile.length(),
             layout::MIN_LENGTH_M
         );
+        anyhow::ensure!(
+            meshes.iter().filter_map(|m| m.image).all(|i| i < images.len()),
+            "a mesh refers to a missing image"
+        );
         let layout = Layout::plan(&profile, h_ref);
         let ai = AiPath::build(&profile, h_ref);
         Ok(Self {
@@ -75,6 +84,7 @@ impl Track {
             profile,
             h_ref,
             meshes,
+            images,
             layout,
             ai,
             attribution,
@@ -113,7 +123,17 @@ pub(crate) mod tests {
             width_m: (6.5, 6.5),
             roads: vec![],
         };
-        Track::new("test_road".into(), meta, p, h_ref, meshes, "test".into(), "{}".into()).unwrap()
+        Track::new(
+            "test_road".into(),
+            meta,
+            p,
+            h_ref,
+            meshes,
+            vec![],
+            "test".into(),
+            "{}".into(),
+        )
+        .unwrap()
     }
 
     #[test]
@@ -127,6 +147,7 @@ pub(crate) mod tests {
                 short,
                 0.0,
                 vec![],
+                vec![],
                 String::new(),
                 String::new()
             )
@@ -138,6 +159,7 @@ pub(crate) mod tests {
                 t.meta.clone(),
                 t.profile.clone(),
                 0.0,
+                vec![],
                 vec![],
                 String::new(),
                 String::new()

@@ -83,10 +83,14 @@ impl Bin {
             json!({"bufferView": idx_view, "componentType": 5125, "count": m.triangles.len() * 3, "type": "SCALAR"}),
         );
         let indices = self.accessors.len() - 1;
-        let material = KINDS
-            .iter()
-            .position(|(k, _)| *k == m.kind)
-            .expect("every kind has a material");
+        // Meshes with their own image use that image's material, after the per-kind ones.
+        let material = match m.image {
+            Some(i) => KINDS.len() + i,
+            None => KINDS
+                .iter()
+                .position(|(k, _)| *k == m.kind)
+                .expect("every kind has a material"),
+        };
         json!({
             "name": m.name,
             "primitives": [{
@@ -96,6 +100,18 @@ impl Bin {
             }],
         })
     }
+}
+
+fn png_bytes(img: &gt_mesh::Image) -> Vec<u8> {
+    let mut out = Vec::new();
+    let mut enc = png::Encoder::new(&mut out, img.width, img.height);
+    enc.set_color(png::ColorType::Rgba);
+    enc.set_depth(png::BitDepth::Eight);
+    // Writing to memory can't fail; the image's size matches its buffer by construction.
+    let mut w = enc.write_header().expect("PNG header to memory");
+    w.write_image_data(&img.rgba).expect("PNG data to memory");
+    drop(w);
+    out
 }
 
 /// The whole track as a `.glb`.
@@ -111,7 +127,7 @@ pub fn glb(track: &Track) -> Vec<u8> {
         meshes.push(bin.mesh(m));
         nodes.push(json!({"name": m.name, "mesh": i, "extras": {"kind": kind_name(m.kind), "visible": m.renderable}}));
     }
-    let materials: Vec<Value> = KINDS
+    let mut materials: Vec<Value> = KINDS
         .iter()
         .map(|(k, c)| {
             let mut m = json!({"name": kind_name(*k), "pbrMetallicRoughness": {"baseColorFactor": c, "metallicFactor": 0.0, "roughnessFactor": 0.9}});
@@ -121,10 +137,27 @@ pub fn glb(track: &Track) -> Vec<u8> {
             m
         })
         .collect();
+    // Images go in as PNG, each with its own texture and an unlit-looking material.
+    let (mut images, mut textures) = (Vec::new(), Vec::new());
+    for (i, img) in track.images.iter().enumerate() {
+        while !bin.data.len().is_multiple_of(4) {
+            bin.data.push(0);
+        }
+        let png = png_bytes(img);
+        bin.views
+            .push(json!({"buffer": 0, "byteOffset": bin.data.len(), "byteLength": png.len()}));
+        bin.data.extend_from_slice(&png);
+        images.push(json!({"bufferView": bin.views.len() - 1, "mimeType": "image/png"}));
+        textures.push(json!({"source": i}));
+        materials.push(json!({
+            "name": format!("image_{i:03}"),
+            "pbrMetallicRoughness": {"baseColorTexture": {"index": i}, "metallicFactor": 0.0, "roughnessFactor": 1.0},
+        }));
+    }
     while !bin.data.len().is_multiple_of(4) {
         bin.data.push(0);
     }
-    let doc = json!({
+    let mut doc = json!({
         "asset": {"version": "2.0", "generator": concat!("Groundtruth ", env!("CARGO_PKG_VERSION"))},
         "scene": 0,
         "scenes": [{"name": track.id, "nodes": (0..nodes.len()).collect::<Vec<_>>()}],
@@ -136,6 +169,10 @@ pub fn glb(track: &Track) -> Vec<u8> {
         "buffers": [{"byteLength": bin.data.len()}],
         "extras": {"attribution": track.attribution},
     });
+    if !images.is_empty() {
+        doc["images"] = json!(images);
+        doc["textures"] = json!(textures);
+    }
     let mut text = serde_json::to_vec(&doc).expect("a JSON value always serialises");
     while !text.len().is_multiple_of(4) {
         text.push(b' ');

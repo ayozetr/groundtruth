@@ -5,7 +5,8 @@ Give it two points on a map and it follows the roads between them, lays them ove
 and writes a track folder ready for `content/tracks`. Linux first, Windows too.
 
 It uses open data only: roads from OpenStreetMap; elevation from the IGN's 5 m terrain model
-(MDT05) in Spain and the Copernicus GLO-30 DEM everywhere else. Tracks can be shared, with the
+(MDT05) in Spain and the Copernicus GLO-30 DEM everywhere else; in Spain, the ground is covered with
+the PNOA orthophoto. Tracks can be shared, with the
 attribution each one carries.
 
 > **Status: early development.** The command-line generator works end to end and checks its own
@@ -16,7 +17,9 @@ attribution each one carries.
 - The road as OSM maps it, smoothed into a real alignment, with its width from the OSM tags, edge
   lines and a dashed centre line.
 - Grass verges, and the ground out to 250 m either side shaped from the DEM, with cuttings and
-  embankments where the road meets it.
+  embankments where the road meets it. In Spain the ground carries the real aerial photo (PNOA,
+  0.5 m per pixel by default); elsewhere a generic ground texture.
+- Textures in DXT1.
 - A start grid (up to 5 cars), timing gates, a hot-lap start, invisible walls at both ends.
 - An AI line along the centreline with a speed profile, and pace hints that stop the AI after the
   finish.
@@ -79,6 +82,8 @@ Options for `generate`:
 | `--id` | made from the name | Folder and KN5 name |
 | `--format` | `ac` | Comma-separated: `ac` (Assetto Corsa folder), `gltf` (neutral `.glb` + `.track.json`) |
 | `--elevation` | `auto` | `auto` (IGN MDT05 when the route is in Spain, else Copernicus), `copernicus`, `mdt05` |
+| `--ortho` | `auto` | `auto` (PNOA orthophoto when the route is in Spain), `none` |
+| `--ortho-res` | 0.5 | Orthophoto metres per pixel (finer makes bigger tracks) |
 | `--reach` | 250 | Metres of terrain either side of the road |
 | `--out` | `tracks` | Where track folders are written |
 | `--ac-dir` | found automatically | Assetto Corsa's install folder |
@@ -91,7 +96,7 @@ backoff.
 
 | Crate | |
 |---|---|
-| `crates/gt-geo` | Local metric frame, OSM via Overpass, routing, elevation (Copernicus, IGN MDT05), HTTP cache |
+| `crates/gt-geo` | Local metric frame, OSM via Overpass, routing, elevation (Copernicus, IGN MDT05), PNOA orthophotos, HTTP cache |
 | `crates/gt-mesh` | Centreline profile, road and verges, terrain, end walls (game-neutral: east-north-up metres) |
 | `crates/gt-track` | The neutral track: layout (grid, gates), AI path with speeds, metadata; glTF and JSON export |
 | `crates/gt-ac` | Assetto Corsa exporter: KN5, DDS, `fast_lane.ai`, ini and UI files, validation, install |
@@ -102,8 +107,9 @@ cargo test --workspace
 ```
 
 Set `GT_TEST_DEM` to a Copernicus tile (`Copernicus_DSM_COG_10_N28_00_W017_00_DEM.tif`) to also
-check real DEM reading against Teide's summit, and `GT_TEST_MDT` to a saved MDT05 answer for
-Lat(28.41,28.42) Long(-16.40,-16.39) to check MDT05 reading.
+check real DEM reading against Teide's summit, `GT_TEST_MDT` to a saved MDT05 answer for
+Lat(28.41,28.42) Long(-16.40,-16.39) to check MDT05 reading, and `GT_TEST_PNOA` to a saved
+512 x 512 PNOA JPEG to check its decoding.
 
 ## Documentation
 

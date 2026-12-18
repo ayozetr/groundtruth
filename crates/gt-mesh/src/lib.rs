@@ -5,11 +5,13 @@
 //! counter-clockwise seen from their front, and meshes say what they are (`Kind`), not how a game
 //! names them. Each game's exporter converts axes and names.
 
+pub mod image;
 pub mod mesh;
 pub mod profile;
 pub mod road;
 pub mod terrain;
 
+pub use image::Image;
 pub use mesh::{Kind, Mesh};
 pub use profile::Profile;
 

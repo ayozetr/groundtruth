@@ -294,6 +294,7 @@ dependencies = [
  "serde_json",
  "tiff",
  "ureq",
+ "zune-jpeg",
 ]
 
 [[package]]
@@ -310,6 +311,7 @@ version = "0.1.0-dev"
 dependencies = [
  "anyhow",
  "gt-mesh",
+ "png",
  "serde",
  "serde_json",
 ]

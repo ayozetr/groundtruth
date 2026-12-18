@@ -4,10 +4,11 @@ use anyhow::{Context, Result};
 use gt_geo::dem::{COPERNICUS_ATTRIBUTION, Dem};
 use gt_geo::http::Client;
 use gt_geo::mdt::{self, Elevation, MDT05_ATTRIBUTION, Mdt05};
+use gt_geo::ortho::{self, PNOA_ATTRIBUTION};
 use gt_geo::osm::{self, BBox, Way};
 use gt_geo::route;
 use gt_geo::{LatLon, LocalFrame};
-use gt_mesh::{Profile, road, terrain};
+use gt_mesh::{Image, Kind, Mesh, Profile, road, terrain};
 use gt_track::{Meta, Track};
 use std::path::PathBuf;
 use std::time::Instant;
@@ -23,6 +24,71 @@ pub struct Options {
     pub cache: PathBuf,
     pub formats: Vec<Format>,
     pub elevation: ElevationSource,
+    pub ortho: OrthoSource,
+    /// Metres per orthophoto pixel.
+    pub ortho_res: f64,
+}
+
+/// Whether terrain tiles get an orthophoto.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
+pub enum OrthoSource {
+    /// PNOA (IGN) when the whole route is in Spain, else the generic ground texture.
+    Auto,
+    /// The generic ground texture everywhere.
+    None,
+}
+
+/// Fetches an orthophoto for each terrain tile and maps it onto the tile: the image covers the
+/// tile's latitude-longitude box and each vertex's UV comes from its own coordinates, so the
+/// photo lies where it was taken. Returns the images, indexed by `Mesh::image`.
+fn drape_orthophotos(client: &Client, frame: &LocalFrame, tiles: &mut [Mesh], res_m: f64) -> Result<Vec<Image>> {
+    let mut images = Vec::new();
+    let n = tiles.iter().filter(|m| m.kind == Kind::Terrain).count();
+    for m in tiles.iter_mut().filter(|m| m.kind == Kind::Terrain) {
+        let ll: Vec<LatLon> = m
+            .positions
+            .iter()
+            .map(|p| frame.to_latlon(p[0] as f64, p[1] as f64))
+            .collect();
+        let area = ortho::Area {
+            south: ll.iter().map(|p| p.lat).fold(f64::MAX, f64::min),
+            west: ll.iter().map(|p| p.lon).fold(f64::MAX, f64::min),
+            north: ll.iter().map(|p| p.lat).fold(f64::MIN, f64::max),
+            east: ll.iter().map(|p| p.lon).fold(f64::MIN, f64::max),
+        };
+        let (e0, n0) = frame.to_en(LatLon::new(area.south, area.west));
+        let (e1, n1) = frame.to_en(LatLon::new(area.north, area.east));
+        // Powers of two, so every mip level halves cleanly: the nearest one, so a 257 m tile at
+        // 0.5 m gets 512 px rather than 1024. Capped at 2048.
+        let px = |metres: f64| {
+            let want = (metres / res_m).max(16.0);
+            let up = (want.ceil() as u32).next_power_of_two();
+            let p = if (up as f64) > want * 1.5 { up / 2 } else { up };
+            p.min(2048)
+        };
+        let (w, h) = (px(e1 - e0), px(n1 - n0));
+        let photo = ortho::fetch(client, area, w, h)?;
+        m.uvs = ll
+            .iter()
+            .map(|p| {
+                [
+                    ((p.lon - area.west) / (area.east - area.west)) as f32,
+                    ((area.north - p.lat) / (area.north - area.south)) as f32,
+                ]
+            })
+            .collect();
+        m.image = Some(images.len());
+        images.push(Image {
+            width: photo.width,
+            height: photo.height,
+            rgba: photo.rgba,
+        });
+        let k = images.len();
+        if k == 1 || k == n || k % 25 == 0 {
+            println!("orthophoto: PNOA tile {k}/{n} ({w}x{h} px)");
+        }
+    }
+    Ok(images)
 }
 
 /// Where heights come from.
@@ -243,7 +309,16 @@ pub fn generate(o: &Options) -> Result<Option<PathBuf>> {
 
     let mut meshes = road::road_meshes(&p, h_ref);
     meshes.extend(road::end_walls(&p, h_ref));
-    let ground = terrain::terrain_meshes(&p, o.reach, h_ref, height);
+    let mut ground = terrain::terrain_meshes(&p, o.reach, h_ref, height);
+    let use_ortho = match o.ortho {
+        OrthoSource::None => false,
+        OrthoSource::Auto => r.points.iter().all(|p| mdt::in_spain(*p)),
+    };
+    let images = if use_ortho {
+        drape_orthophotos(&client, &frame, &mut ground, o.ortho_res)?
+    } else {
+        Vec::new()
+    };
     let tri: usize = ground.iter().map(|m| m.triangles.len()).sum();
     println!(
         "geometry: {} road and verge meshes, {} terrain meshes ({tri} triangles)",
@@ -270,11 +345,14 @@ pub fn generate(o: &Options) -> Result<Option<PathBuf>> {
     let wmax = p.width.iter().cloned().fold(0.0, f64::max);
     let attribution = format!(
         "{name}\nBuilt with Groundtruth (GPL-3.0-or-later).\n\n{OSM_ATTRIBUTION}\n\n{}{COPERNICUS_ATTRIBUTION}\n\nThe real road may be open to traffic: this is a simulation, not a guide to driving it.\n",
-        if elevation.mdt05.is_some() {
-            format!("{MDT05_ATTRIBUTION}\n\n")
-        } else {
-            String::new()
-        }
+        [
+            (elevation.mdt05.is_some(), MDT05_ATTRIBUTION),
+            (!images.is_empty(), PNOA_ATTRIBUTION),
+        ]
+        .iter()
+        .filter(|(used, _)| *used)
+        .map(|(_, text)| format!("{text}\n\n"))
+        .collect::<String>()
     );
     let meta = Meta {
         name,
@@ -288,7 +366,7 @@ pub fn generate(o: &Options) -> Result<Option<PathBuf>> {
         roads: names.clone(),
     };
     let centreline = geojson(&r, &names);
-    let track = Track::new(id.clone(), meta, p, h_ref, meshes, attribution, centreline)?;
+    let track = Track::new(id.clone(), meta, p, h_ref, meshes, images, attribution, centreline)?;
 
     let mut ac_dir = None;
     for format in &o.formats {

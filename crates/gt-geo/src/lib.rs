@@ -5,6 +5,7 @@ pub mod dem;
 pub mod http;
 pub mod local;
 pub mod mdt;
+pub mod ortho;
 pub mod osm;
 pub mod route;
 

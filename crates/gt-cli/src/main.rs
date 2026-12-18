@@ -62,6 +62,12 @@ enum Command {
         /// Elevation source: auto (IGN MDT05 in Spain, else Copernicus), copernicus, mdt05.
         #[arg(long, value_enum, default_value = "auto")]
         elevation: pipeline::ElevationSource,
+        /// Orthophoto on the terrain: auto (PNOA in Spain, else none), none.
+        #[arg(long, value_enum, default_value = "auto")]
+        ortho: pipeline::OrthoSource,
+        /// Orthophoto resolution, metres per pixel (PNOA has 0.25 m; finer makes bigger tracks).
+        #[arg(long, default_value_t = 0.5)]
+        ortho_res: f64,
     },
     /// Copy a generated track folder into Assetto Corsa.
     Install {
@@ -98,6 +104,8 @@ fn main() -> Result<()> {
             cache,
             format,
             elevation,
+            ortho,
+            ortho_res,
         } => {
             let mut waypoints = vec![from];
             waypoints.extend(via);
@@ -113,6 +121,8 @@ fn main() -> Result<()> {
                 cache: cache.unwrap_or_else(gt_geo::http::Client::default_cache_dir),
                 formats: format,
                 elevation,
+                ortho,
+                ortho_res,
             })?;
             if install {
                 let dir = dir.ok_or_else(|| anyhow::anyhow!("--install needs the ac format"))?;

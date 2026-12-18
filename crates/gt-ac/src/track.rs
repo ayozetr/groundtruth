@@ -35,11 +35,11 @@ pub fn dummies(t: &Track) -> Vec<Dummy> {
 
 /// AC's node name and material for a neutral mesh. Physics meshes start with a digit and the
 /// `surfaces.ini` KEY; walls carry WALL.
-fn ac_name(m: &Mesh, counters: &mut HashMap<Kind, usize>) -> (String, &'static str) {
+fn ac_name(m: &Mesh, counters: &mut HashMap<Kind, usize>) -> (String, String) {
     let n = counters.entry(m.kind).or_insert(0);
     *n += 1;
     let k = *n - 1;
-    match m.kind {
+    let (name, material) = match m.kind {
         Kind::Road => (format!("1ROAD_{k:03}"), "road"),
         Kind::Verge => (format!("1GRASS_V{k:03}"), "grass"),
         Kind::Terrain => (format!("1GRASS_T{k:03}"), "terrain"),
@@ -47,20 +47,39 @@ fn ac_name(m: &Mesh, counters: &mut HashMap<Kind, usize>) -> (String, &'static s
             format!("1WALL_END_{}", m.name.trim_start_matches("wall_").to_ascii_uppercase()),
             "grass",
         ),
-    }
+    };
+    // A mesh with its own image (an orthophoto) uses that image's material.
+    (
+        name,
+        m.image.map(ortho_material).unwrap_or_else(|| material.to_string()),
+    )
 }
 
-fn materials() -> (Vec<(String, Vec<u8>)>, Vec<Material>) {
-    let textures = vec![
-        ("road_marked.dds".to_string(), dds::encode(&textures::road_marked())),
-        ("grass.dds".to_string(), dds::encode(&textures::grass())),
-        ("ground.dds".to_string(), dds::encode(&textures::ground())),
+fn ortho_material(i: usize) -> String {
+    format!("ortho_{i:03}")
+}
+
+/// Textures (DXT1) and materials: the three tiled ones, then one per image of the track.
+fn materials(images: &[gt_mesh::Image]) -> (Vec<(String, Vec<u8>)>, Vec<Material>) {
+    let mut textures = vec![
+        (
+            "road_marked.dds".to_string(),
+            dds::encode_dxt1(&textures::road_marked()),
+        ),
+        ("grass.dds".to_string(), dds::encode_dxt1(&textures::grass())),
+        ("ground.dds".to_string(), dds::encode_dxt1(&textures::ground())),
     ];
-    let materials = vec![
+    let mut materials = vec![
         Material::per_pixel("road", "road_marked.dds", 0.35, 0.42, 0.06, 28.0),
         Material::per_pixel("grass", "grass.dds", 0.36, 0.44, 0.005, 18.0),
         Material::per_pixel("terrain", "ground.dds", 0.36, 0.44, 0.005, 18.0),
     ];
+    for (i, img) in images.iter().enumerate() {
+        let name = ortho_material(i);
+        let tex = format!("{name}.dds");
+        textures.push((tex.clone(), dds::encode_dxt1(img)));
+        materials.push(Material::per_pixel(&name, &tex, 0.36, 0.44, 0.005, 18.0));
+    }
     (textures, materials)
 }
 
@@ -82,7 +101,7 @@ pub struct Written {
 pub fn write_track(dir: &Path, t: &Track) -> Result<Written> {
     let dummies = dummies(t);
     let pits = t.layout.grid.len();
-    let (textures, materials) = materials();
+    let (textures, materials) = materials(&t.images);
     let mut counters = HashMap::new();
     let meshes = t
         .meshes
@@ -258,7 +277,17 @@ mod tests {
             width_m: (6.5, 6.5),
             roads: vec![],
         };
-        let t = Track::new("test_road".into(), meta, p, h_ref, meshes, "test".into(), "{}".into()).unwrap();
+        let t = Track::new(
+            "test_road".into(),
+            meta,
+            p,
+            h_ref,
+            meshes,
+            vec![],
+            "test".into(),
+            "{}".into(),
+        )
+        .unwrap();
         let dir = std::env::temp_dir()
             .join(format!("gt-test-{}", std::process::id()))
             .join("test_road");
