@@ -13,6 +13,10 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    ignore:
+      # Its tag is the Rust version CI builds with, pinned to the workspace's rust-version on
+      # purpose; it is raised by hand with rust-version, never by a bot (1.95 to "1.120" broke CI).
+      - dependency-name: dtolnay/rust-toolchain
     groups:
       actions:
         patterns: ["*"]
