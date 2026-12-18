@@ -58,8 +58,15 @@ impl Client {
 
     /// GET with cache. A response `missing(status, body)` accepts is a definite "no such resource"
     /// (a DEM tile over the sea, an area outside a service's coverage): it's cached as such, as an
-    /// empty marker file. Any other non-200 answer is an error and isn't cached.
-    pub fn get(&self, kind: &str, url: &str, missing: impl Fn(u16, &[u8]) -> bool) -> Result<Fetched> {
+    /// empty marker file. A 200 body must pass `valid` before it's cached (services answer errors
+    /// with 200 too). Anything else is an error and isn't cached.
+    pub fn get(
+        &self,
+        kind: &str,
+        url: &str,
+        missing: impl Fn(u16, &[u8]) -> bool,
+        valid: impl Fn(&[u8]) -> bool,
+    ) -> Result<Fetched> {
         let path = self.cache_path(kind, url);
         let marker = path.with_extension("missing");
         if marker.exists() {
@@ -78,6 +85,10 @@ impl Client {
             }
             let text = String::from_utf8_lossy(&body[..body.len().min(300)]).into_owned();
             anyhow::bail!("GET {url}: HTTP {status}: {text}");
+        }
+        if !valid(&body) {
+            let text = String::from_utf8_lossy(&body[..body.len().min(300)]).into_owned();
+            anyhow::bail!("GET {url}: unexpected answer: {text}");
         }
         write_atomic(&path, &body)?;
         Ok(Fetched::Body(body))

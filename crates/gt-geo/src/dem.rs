@@ -103,7 +103,12 @@ impl Dem {
             for lon in area.west.floor() as i32..=area.east.floor() as i32 {
                 let name = tile_name(lat, lon);
                 let url = format!("{BASE}/{name}/{name}.tif");
-                let tile = match client.get("copernicus", &url, |status, _| status == 403 || status == 404)? {
+                let tile = match client.get(
+                    "copernicus",
+                    &url,
+                    |status, _| status == 403 || status == 404,
+                    |b| b.starts_with(b"II*\0") || b.starts_with(b"MM\0*"),
+                )? {
                     Fetched::Body(b) => Some(Tile::from_geotiff(&b).with_context(|| format!("reading {name}"))?),
                     Fetched::Missing => None,
                 };

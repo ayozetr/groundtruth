@@ -197,7 +197,8 @@ impl Mdt05 {
             let outside = |status: u16, body: &[u8]| {
                 status == 400 && String::from_utf8_lossy(body).contains("does not intersect")
             };
-            if let Fetched::Body(b) = client.get("mdt05", &url, outside)? {
+            let grid = |b: &[u8]| String::from_utf8_lossy(&b[..b.len().min(2000)]).contains("ncols");
+            if let Fetched::Body(b) = client.get("mdt05", &url, outside, grid)? {
                 out.insert(
                     *t,
                     Grid::parse(&b).with_context(|| format!("reading MDT05 tile {t:?}"))?,
