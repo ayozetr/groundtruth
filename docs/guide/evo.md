@@ -1,0 +1,85 @@
+# Assetto Corsa EVO
+
+`crates/gt-evo` writes a mod package of the kind EVO loads since 0.10. It is **experimental**: the
+files are checked against the game's own schemas, but tracks are still being tried in the game.
+How the formats were worked out is in [`docs/research/ac-evo.md`](../research/ac-evo.md).
+
+## What it needs
+
+EVO installed (from Steam), and ideally the free EVO SDK (Steam → Library → Tools). EVO's data
+files are Protobuf messages whose schemas are compiled into the SDK editor and the game. Groundtruth
+reads them from the installed program each time (`gt_evo::schema`, which finds the embedded file
+descriptors) and never ships them. Every file is built as JSON and checked against those schemas,
+so a misspelt field is an error at build time rather than a broken track in the game.
+
+## The package
+
+A `.kspkg` is a set of files followed by a 64 MiB file table (`gt_evo::kspkg`):
+
+- file contents one after another, each XOR-ed with the format's 8-byte key except `.texturemips`
+  (stored raw, so the game can stream it), the whole padded to 1 MiB;
+- then 262,144 table slots of 256 bytes, XOR-ed too: path, folder and encryption flags, path
+  length, a 64-bit FNV-1a hash of the lower-cased path (as UTF-16), size and offset; sorted by
+  hash, folders included.
+
+## What is in a track
+
+Under `content\tracks\<id>\`:
+
+| File | Message | What |
+|---|---|---|
+| `<id>.track` | `TrackData` | Altitude and dynamic-track grip |
+| `<id>.scene` | `SceneData` | The main scene: every mesh as a static-mesh actor (with a collider and surface where solid), the surface definitions, track info, an irradiance volume, the game's props as instance sets, the arches, and containers for each layout |
+| `static_mesh\*.mesh` | `MeshData` | Our meshes in the game's axes, with normals, tangents, colours and UVs |
+| `materials\*.material` | `MaterialData` | Thin materials standing on the game's shared ones |
+| `textures\ortho_nnn.texture` + `.texturemips` | `TextureMetadata` | The orthophotos |
+| `containers\layout_<dir>.scene` | `SceneData` | Splines the game looks up by name: `track_limits_left`, `track_limits_right`, `track_center_spline`, `ideal_line` |
+| `containers\spawnpoints_<dir>.scene` | `SceneData` | Grid, pit and box spots (a stage has no pit lane) and the hot-lap start |
+| `containers\timelines_<dir>.scene` | `SceneData` | Start and finish as timing lines (thin quads across the road) |
+| `containers\atob_<dir>.scene` | `SceneData` | The same as A-to-B start (`Start_A`) and finish (`Finish_B`) zones |
+| `layouts\layout_<dir>.ideal_line.aisplinedata` | `AISplineData` | The AI line: points, lengths, and per point speed, radius, sides, walls, direction, gas, brake, grade (also given as the pit lane) |
+
+## Looks: the game's own
+
+- **Materials**: road, grass and gravel stand on the game's shared world-projected materials
+  (`asphalt_old`, `grass`, `sand`), so they need no textures of ours.
+- **Orthophotos**: each a BC1 texture in the game's tiled form (every mip cut into 64 KiB tiles
+  of 512 × 256 texels, row by row), with a material standing on a plain textured one of the game's,
+  our image as its colour and its other maps off.
+- **Props**: the game's metal guardrail and its posts, its stone wall (cut down to 1.2 m) and its
+  Aleppo and stone pines are placed as instances where our props stand, grouped by 250 m square.
+  Our own barrier meshes and tree trunks stay, unseen, for collision.
+- **Arches**: the game's inflatable arch over each start and finish line, as at its rally events.
+
+Nothing of the game's is copied: the package refers to its assets by path.
+
+## Surfaces
+
+Defined in the main scene: `tarmac` (grip 0.98), `gravel` and `dirt` (sand-type, lower grip, more
+wear and bumps), `grass` (0.55) and `wall`. Visible-only meshes (roofs, props) have no collider.
+
+## In the menus
+
+The game lists tracks from three tables in its own package (`system\tracks.table`,
+`track_containers.table`, `track_layouts.table`). `groundtruth_tracks_registry.kspkg` is those
+tables with every installed Groundtruth track added, rebuilt from the `<id>.groundtruth.json` beside
+each package at every install. Each direction gets a base layout and three events: **A to B**,
+**Time Attack** and **Hot lap**.
+
+Another tool that also adds tracks this way would have its own registry; whichever the game reads
+last lists its tracks.
+
+## Install
+
+`gt_evo::game` finds EVO and its SDK in Steam's libraries, and the mods folder: `Saved Games\ACE\mods`
+on Windows (the shell's Saved Games folder, even if moved) or the same inside the game's Proton
+prefix. Before touching anything it checks that the game isn't holding the package or the registry
+(close EVO first), copies beside the destination and renames, refuses to replace a package it
+didn't make, and rebuilds the registry.
+
+## Studying the game's files
+
+`cargo run --release -p gt-evo --example evo_dump -- <program> ...` prints any file of a package as
+JSON with the schemas of an installed program, lists a package, prints a message's schema, or lists
+which materials a track's meshes use. It is how the game's own tracks were studied; what it prints
+is the game's and stays on your machine.

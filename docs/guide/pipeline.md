@@ -1,0 +1,93 @@
+# How a track is made
+
+The build (`crates/gt-build`) runs the same steps for the app and the command line. It has two
+halves: `plan()` finds the route and reads its heights, fast enough to run while you mark points;
+`build()` makes the geometry and writes each format. Both report progress as events (a stage, a
+line of text, an optional step count) and stop between steps when cancelled.
+
+All geometry is in a local metric frame: east, north, up, in metres, with its origin near the middle
+of the route (`gt_geo::frame`). Heights are taken relative to the start (`h_ref`), so the track
+sits near zero.
+
+## 1. Roads and the route
+
+- **Roads**: every drivable OSM way around the waypoints, from Overpass (several public mirrors,
+  with retries and backoff). Answers are checked before they're cached, so an error page is never
+  kept as data.
+- **Snapping**: each waypoint goes to the nearest point of the nearest road segment, not to the
+  nearest node, splitting the segment there.
+- **Carriageways**: where two roads are about as near (within 20 m), the one driven in the stage's
+  direction wins; at a junction (within 5 m) the one best aligned with the travel; and a dual
+  carriageway's other half is looked for up to 60 m away. One-way is only taken from motorways,
+  trunks and their links (where it matters and is reliably mapped); if no route exists with it, the
+  route is found again without it.
+- **Routing**: the shortest drive through the waypoints in order, with small roads (service,
+  track) costing more, so the route keeps to the road a driver would take.
+- **Widths**: from the way's `width` tag, else `lanes`, else `narrow`, else a width by road class
+  (7.5 m primary, 6.5 m secondary, 5.5 m residential...).
+- **Surfaces**: from `surface` (asphalt and other sealed kinds; gravel; dirt, earth, sand...), with
+  runs shorter than 50 m merged into their neighbours.
+
+A route must be at least 400 m long, and its points can span at most 50 km.
+
+## 2. Elevation
+
+In Spain, the IGN's 5 m terrain model (MDT05) where it has data; elsewhere, and where MDT05 has
+none, the Copernicus GLO-30 surface model (about 30 m). Both are read as tiles: MDT05 from the IGN's
+WCS as ASCII grids, Copernicus as cloud-optimised GeoTIFFs read by HTTP range requests, so only the
+blocks needed are downloaded.
+
+## 3. The road's profile
+
+`gt_mesh::Profile` resamples the route every metre and smooths it: the plan over about 4 m (so
+OSM's corners become curves), the width over 20 m and the height over 15 m (so the road doesn't
+follow every bump of the ground model). From it come headings, signed curvature and, for each
+station, its surface. Everything else is built along this profile.
+
+## 4. Geometry
+
+- **Road**: a crowned carriageway (2% cross-fall sealed, 4.5% unsealed) in 200 m pieces, with edge
+  lines and a dashed centre line on sealed roads, and 3 m grass verges either side.
+- **Terrain**: a 4 m grid out to `reach` metres either side. Under the road and a few metres past
+  the verge it is held just below the road, then eases into the elevation model over 40 m, which
+  makes cuttings and embankments. The terrain is continuous under the road, so there's nowhere to
+  fall through.
+- **Aerial photo** (Spain): PNOA tiles at 0.5 m per pixel by default, draped on the terrain tiles.
+- **Trees**: where ESA WorldCover maps tree cover, out to 120 m, about every 7 m, kept off the road
+  and out of buildings. In Spain each is as tall as the canopy (surface model minus terrain model);
+  elsewhere 12 m. Two crossed sprites each; trees within 20 m of the road get an invisible solid
+  trunk.
+- **Buildings**: out to 150 m, from the Catastro in Spain (each part with its own floor count) or
+  from OSM elsewhere (`building:levels`, `height`, or a default by kind); 3 m a floor, standing on
+  the terrain, flat roofs; anything touching the road or its verges is left out.
+- **Barriers**: guardrails 0.6 m outside the carriageway wherever the natural ground 8 m beyond the
+  edge is more than 2.5 m below the road (runs of at least 24 m, gaps under 16 m filled, clear of
+  the gates); walls, retaining walls and road barriers from OSM, cut back from the road and its
+  verges; dry-stone walls 1.2 m high.
+- **End walls**: invisible walls close the road at both ends.
+
+Besides meshes, the track carries **props**: guardrail and wall sections of about 4 m and every
+tree, with position, heading and size, for games that place models of their own (EVO does).
+
+## 5. Layouts
+
+One layout per direction asked for (forward, reverse or both), on the same geometry:
+
+- **Gates**: the start gate 50 m into the road; the finish gate before a run-off of 15% of the
+  length (50 to 250 m).
+- **Grid**: up to 5 spots behind the start gate; a hot-lap start before it.
+- **AI line**: by default a minimum-curvature racing line kept 1 m from each edge, with a speed
+  profile from the grip limit for each bend and acceleration and braking passes that allow for the
+  grade; or the centreline (`--ai-line centre`).
+- **Cameras**: replay cameras every ~220 m, beside the road on the outside of bends, 3.5 m up, aimed
+  back at oncoming cars, moved along when a building or tree is in the way.
+- **Pace notes**: each bend graded 1 to 6 from the AI line's radius (under 15, 25, 40, 60, 90 and
+  140 m), with its side, length and the gap to the next; only those between the gates count. The app
+  shows them as the roadbook.
+
+## 6. Writing
+
+The finished neutral track (`gt_track::Track`) goes to each exporter asked for: Assetto Corsa
+([page](assetto-corsa.md)), Assetto Corsa EVO ([page](evo.md)) and the neutral glTF + JSON
+(`<id>.glb`, which opens in Blender, and `<id>.track.json` with the layouts, AI line and
+centreline).

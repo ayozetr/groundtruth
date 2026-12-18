@@ -1,0 +1,38 @@
+# What a track has
+
+Everything a Groundtruth track carries today, wherever the data allows. How each part is made is in
+[How a track is made](pipeline.md).
+
+- The road as OSM maps it, smoothed into a real alignment, with its width from the OSM tags, edge
+  lines and a dashed centre line.
+- Its surface from OSM: asphalt, gravel or dirt, each with its own grip, sound, texture and camber.
+  On unsealed roads the AI is told to slow down, and the track is tagged `gravel` (and `rally` when
+  more than half is unsealed).
+- Grass verges, and the ground out to 250 m either side shaped from the DEM, with cuttings and
+  embankments where the road meets it. In Spain the ground carries the real aerial photo (PNOA,
+  0.5 m per pixel by default); elsewhere a generic ground texture.
+- Trees where ESA WorldCover maps forest, out to 120 m from the road: crossed sprites of a pine
+  drawn by our own code, as tall as the canopy measured in Spain (surface model minus terrain
+  model), 12 m elsewhere; culled beyond 1.2 km. Trees within 20 m of the road have an invisible
+  solid trunk.
+- Buildings out to 150 m: in Spain from the Catastro, each part raised to its own floor count;
+  elsewhere from OSM (`building:levels` or `height` where mapped, else a default by kind). 3 m a
+  floor, standing on the terrain, a window-bay facade in one of three colours (whitewash, cream,
+  ochre), flat roof, solid walls. Buildings touching the road or its verges are left out.
+- Guardrails where the ground drops more than 2.5 m beside the road (a galvanised rail on posts,
+  solid), and walls, retaining walls and road barriers from OpenStreetMap out to 150 m (dry-stone
+  walls 1.2 m high, cut back from the road and its verges).
+- TV replay cameras every ~220 m: beside the road on the outside of the bends, 3.5 m up, aimed
+  back at the oncoming cars, kept out of buildings and trees.
+- Textures in DXT1 (AC); in EVO, the game's own materials and models (see [Assetto Corsa EVO](evo.md)).
+- A start grid (up to 5 cars), timing gates, a hot-lap start, invisible walls at both ends.
+- An AI racing line (minimum curvature, 1 m clear of each edge) with a speed profile, and pace
+  hints that stop the AI after the finish.
+- `map.png`, the UI images and `ui_track.json` for the game and Content Manager.
+
+- One direction or both, each a layout of its own with its grid, gates, AI line and cameras, and a
+  roadbook of graded bends (in the app).
+- In EVO, each direction as an A-to-B event, a time attack and a hot lap, with the game's own
+  guardrails, stone walls, pines and start and finish arches.
+
+Not yet: signs, and side roads at junctions. See the [roadmap](../../ROADMAP.md).
