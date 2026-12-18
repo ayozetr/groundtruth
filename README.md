@@ -24,7 +24,8 @@ attribution each one carries.
   0.5 m per pixel by default); elsewhere a generic ground texture.
 - Trees where ESA WorldCover maps forest, out to 120 m from the road: crossed sprites of a pine
   drawn by our own code, as tall as the canopy measured in Spain (surface model minus terrain
-  model), 12 m elsewhere; visual only, culled beyond 1.2 km.
+  model), 12 m elsewhere; culled beyond 1.2 km. Trees within 20 m of the road have an invisible
+  solid trunk.
 - In Spain, buildings from the Catastro out to 150 m: each part of a building raised to its own
   floor count (3 m a floor), standing on the terrain, with a window-bay facade and a flat roof;
   solid walls in AC. Buildings touching the road or its verges are left out.

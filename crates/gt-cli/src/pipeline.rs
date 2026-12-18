@@ -38,6 +38,8 @@ pub struct Options {
 
 /// Trees are drawn out to this distance from the camera.
 const TREE_VIEW_M: f32 = 1200.0;
+/// Trees this close to the road's edge get a solid trunk.
+const TREE_COLLIDE_M: f64 = 20.0;
 /// Canopy height when it can't be measured (outside Spain, or a sample that makes no sense).
 const DEFAULT_CANOPY_M: f64 = 12.0;
 
@@ -456,8 +458,10 @@ pub fn generate(o: &Options) -> Result<Option<PathBuf>> {
         tree_count = trees.len();
         trunks.extend(trees.iter().map(|t| (t.east, t.north)));
         let tree_meshes = gt_mesh::trees::tree_meshes(&trees, h_ref, TREE_VIEW_M);
+        let colliders = gt_mesh::trees::trunk_colliders(&p, &trees, h_ref, TREE_COLLIDE_M);
         println!("trees: {tree_count} in {} meshes", tree_meshes.len());
         meshes.extend(tree_meshes);
+        meshes.extend(colliders);
     }
 
     let name = o

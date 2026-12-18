@@ -5,7 +5,7 @@
 //! clear of the road and its verge, and only where the caller says there's forest.
 
 use crate::local;
-use crate::mesh::{Kind, Mesh};
+use crate::mesh::{Kind, MAX_VERTICES, Mesh};
 use crate::profile::Profile;
 use crate::road::VERGE;
 use crate::terrain::StationIndex;
@@ -148,6 +148,46 @@ pub fn tree_meshes(trees: &[Tree], h_ref: f64, view_distance: f32) -> Vec<Mesh> 
     out
 }
 
+/// Collision for the trees a car can reach: an invisible solid square trunk, 0.6 m across and
+/// 4 m tall (8 shared vertices), for every tree within `within` metres of the road's edge, in
+/// `wall_trees_###` meshes.
+pub fn trunk_colliders(p: &Profile, trees: &[Tree], h_ref: f64, within: f64) -> Vec<Mesh> {
+    let idx = StationIndex::new(p);
+    let near: Vec<&Tree> = trees
+        .iter()
+        .filter(|t| {
+            idx.nearest(t.east, t.north, 200.0)
+                .is_some_and(|(k, d)| d - p.width[k] / 2.0 < within)
+        })
+        .collect();
+    let mut out = Vec::new();
+    for group in near.chunks(MAX_VERTICES / 8) {
+        let mut m = Mesh::new(format!("wall_trees_{:03}", out.len()), Kind::Wall);
+        m.renderable = false;
+        m.cast_shadows = false;
+        for t in group {
+            let (z0, z1) = (t.ground - SINK - h_ref, t.ground + 4.0 - h_ref);
+            // 8 shared corners: collision needs no per-face normals.
+            let c = [(-0.3, -0.3), (0.3, -0.3), (0.3, 0.3), (-0.3, 0.3)];
+            let low: Vec<u32> = c
+                .iter()
+                .map(|d| m.push_vertex(local(t.east + d.0, t.north + d.1, z0), [0.0, 0.0]))
+                .collect();
+            let high: Vec<u32> = c
+                .iter()
+                .map(|d| m.push_vertex(local(t.east + d.0, t.north + d.1, z1), [0.0, 1.0]))
+                .collect();
+            for k in 0..4 {
+                let j = (k + 1) % 4;
+                m.push_quad(low[k], low[j], high[j], high[k]);
+            }
+        }
+        m.compute_normals();
+        out.push(m);
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -182,6 +222,28 @@ mod tests {
         assert_eq!(
             trees,
             place(&p, Spec::default(), |_, n| n > 0.0, |_, _| 12.0, |_, _| 100.0)
+        );
+    }
+
+    #[test]
+    fn only_trees_near_the_road_get_trunks() {
+        let p = road();
+        let trees = place(&p, Spec::default(), |_, _| true, |_, _| 12.0, |_, _| 100.0);
+        let walls = trunk_colliders(&p, &trees, 100.0, 30.0);
+        let n: usize = walls.iter().map(|m| m.positions.len()).sum::<usize>() / 8;
+        // Distance to the road's centre segment, beyond its ends too, less the half width.
+        let expected = trees
+            .iter()
+            .filter(|t| {
+                let e = t.east.clamp(0.0, p.length());
+                (t.east - e).hypot(t.north) - 3.0 < 30.0
+            })
+            .count();
+        assert!(n.abs_diff(expected) <= 5, "{n} trunks, {expected} expected");
+        assert!(
+            walls
+                .iter()
+                .all(|m| !m.renderable && m.kind == Kind::Wall && m.name.starts_with("wall_"))
         );
     }
 

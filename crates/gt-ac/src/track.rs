@@ -53,7 +53,7 @@ fn ac_name(m: &Mesh, counters: &mut HashMap<Kind, usize>) -> (String, String) {
         Kind::Building => (format!("1WALL_BUILDING_{k:03}"), "facade"),
         Kind::Roof => (format!("ROOF_{k:03}"), "roof"),
         Kind::Wall => (
-            format!("1WALL_END_{}", m.name.trim_start_matches("wall_").to_ascii_uppercase()),
+            format!("1WALL_{}", m.name.trim_start_matches("wall_").to_ascii_uppercase()),
             "grass",
         ),
     };

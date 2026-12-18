@@ -74,11 +74,11 @@ pub fn road_meshes(p: &Profile, h_ref: f64) -> Vec<Mesh> {
 }
 
 /// Invisible double-sided walls across the road just inside each end, so a car can't drive off the
-/// end of the world: `wall_start` and `wall_finish`.
+/// end of the world: `wall_end_start` and `wall_end_finish`.
 pub fn end_walls(p: &Profile, h_ref: f64) -> Vec<Mesh> {
     let ends = [
-        ("wall_start", p.index_at(1.0)),
-        ("wall_finish", p.index_at(p.length() - 1.0)),
+        ("wall_end_start", p.index_at(1.0)),
+        ("wall_end_finish", p.index_at(p.length() - 1.0)),
     ];
     ends.iter()
         .map(|(name, i)| {
