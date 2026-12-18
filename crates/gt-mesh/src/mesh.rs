@@ -1,0 +1,100 @@
+//! A triangle mesh ready for the KN5 writer.
+
+/// AC's KN5 indexes vertices with u16.
+pub const MAX_VERTICES: usize = 65_535;
+
+#[derive(Debug, Clone)]
+pub struct Mesh {
+    /// The node name. A leading digit makes it a physics mesh whose surface is the `surfaces.ini` KEY
+    /// that follows (`1ROAD_003` drives as ROAD); a name with WALL in it is a solid barrier.
+    pub name: String,
+    pub material: String,
+    pub positions: Vec<[f32; 3]>,
+    pub normals: Vec<[f32; 3]>,
+    pub uvs: Vec<[f32; 2]>,
+    /// Counter-clockwise seen from the side the normal points to.
+    pub triangles: Vec<[u32; 3]>,
+    pub renderable: bool,
+    pub cast_shadows: bool,
+}
+
+impl Mesh {
+    pub fn new(name: impl Into<String>, material: impl Into<String>) -> Self {
+        Self {
+            name: name.into(),
+            material: material.into(),
+            positions: Vec::new(),
+            normals: Vec::new(),
+            uvs: Vec::new(),
+            triangles: Vec::new(),
+            renderable: true,
+            cast_shadows: true,
+        }
+    }
+
+    pub fn push_vertex(&mut self, p: [f32; 3], uv: [f32; 2]) -> u32 {
+        self.positions.push(p);
+        self.uvs.push(uv);
+        self.normals.push([0.0, 1.0, 0.0]);
+        (self.positions.len() - 1) as u32
+    }
+
+    /// A quad a-b-c-d, counter-clockwise from the visible side.
+    pub fn push_quad(&mut self, a: u32, b: u32, c: u32, d: u32) {
+        self.triangles.push([a, b, c]);
+        self.triangles.push([a, c, d]);
+    }
+
+    /// Smooth normals: each vertex gets the area-weighted mean of its triangles' face normals.
+    pub fn compute_normals(&mut self) {
+        let mut acc = vec![[0.0f64; 3]; self.positions.len()];
+        for t in &self.triangles {
+            let [a, b, c] = t.map(|i| self.positions[i as usize].map(f64::from));
+            let e1 = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+            let e2 = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
+            let n = [
+                e1[1] * e2[2] - e1[2] * e2[1],
+                e1[2] * e2[0] - e1[0] * e2[2],
+                e1[0] * e2[1] - e1[1] * e2[0],
+            ];
+            for &i in t {
+                for k in 0..3 {
+                    acc[i as usize][k] += n[k];
+                }
+            }
+        }
+        self.normals = acc
+            .into_iter()
+            .map(|n| {
+                let l = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt();
+                if l > 1e-12 {
+                    [(n[0] / l) as f32, (n[1] / l) as f32, (n[2] / l) as f32]
+                } else {
+                    [0.0, 1.0, 0.0]
+                }
+            })
+            .collect();
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.triangles.is_empty()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_quad_wound_counter_clockwise_from_above_faces_up() {
+        let mut m = Mesh::new("t", "m");
+        // AC axes: x east, z = -north. Seen from above, east-then-north is counter-clockwise.
+        let a = m.push_vertex([0.0, 0.0, 0.0], [0.0, 0.0]);
+        let b = m.push_vertex([1.0, 0.0, 0.0], [1.0, 0.0]);
+        let c = m.push_vertex([1.0, 0.0, -1.0], [1.0, 1.0]);
+        let d = m.push_vertex([0.0, 0.0, -1.0], [0.0, 1.0]);
+        m.push_quad(a, b, c, d);
+        m.compute_normals();
+        assert!(m.normals.iter().all(|n| n[1] > 0.99), "{:?}", m.normals);
+    }
+}

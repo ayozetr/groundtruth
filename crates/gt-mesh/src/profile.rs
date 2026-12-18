@@ -1,0 +1,207 @@
+//! The road's centreline sampled every metre: plan position, height, width, heading and curvature.
+//!
+//! OSM draws a road as straight segments with corners at its nodes, and the DEM has a sample every
+//! 30 m that also catches trees and buildings (Copernicus is a surface model). Both are smoothed
+//! along the road, which is what a real road's alignment and vertical profile look like.
+
+/// Metres between stations.
+pub const STEP: f64 = 1.0;
+/// Plan smoothing (Gaussian sigma, metres): rounds OSM's corners without cutting real bends much.
+pub const PLAN_SIGMA: f64 = 4.0;
+/// Height smoothing: enough to take out 30 m DEM steps and most canopy bumps.
+pub const HEIGHT_SIGMA: f64 = 15.0;
+/// Width changes are eased over this distance instead of stepping where an OSM way ends.
+pub const WIDTH_SIGMA: f64 = 20.0;
+
+#[derive(Debug, Clone)]
+pub struct Profile {
+    /// Distance along the road of each station, 0, STEP, 2 STEP...
+    pub s: Vec<f64>,
+    pub east: Vec<f64>,
+    pub north: Vec<f64>,
+    pub height: Vec<f64>,
+    pub width: Vec<f64>,
+    /// Unit heading (east, north).
+    pub tangent: Vec<(f64, f64)>,
+    /// Signed curvature, 1/m: positive turning left.
+    pub curvature: Vec<f64>,
+}
+
+impl Profile {
+    /// `points` in the local frame (east, north), with `segment_width[i]` the width between points i and i+1.
+    /// `height(east, north)` reads the DEM.
+    pub fn build(points: &[(f64, f64)], segment_width: &[f64], height: impl Fn(f64, f64) -> f64) -> Self {
+        assert!(points.len() >= 2 && segment_width.len() == points.len() - 1);
+        let mut s = Vec::new();
+        let (mut east, mut north, mut width) = (Vec::new(), Vec::new(), Vec::new());
+        let mut cum = 0.0;
+        let mut next = 0.0;
+        for (i, w) in points.windows(2).enumerate() {
+            let ((e0, n0), (e1, n1)) = (w[0], w[1]);
+            let len = ((e1 - e0).powi(2) + (n1 - n0).powi(2)).sqrt();
+            while next <= cum + len {
+                let t = if len > 0.0 { (next - cum) / len } else { 0.0 };
+                s.push(next);
+                east.push(e0 + (e1 - e0) * t);
+                north.push(n0 + (n1 - n0) * t);
+                width.push(segment_width[i]);
+                next += STEP;
+            }
+            cum += len;
+        }
+        let east = smooth(&east, PLAN_SIGMA / STEP);
+        let north = smooth(&north, PLAN_SIGMA / STEP);
+        let width = smooth(&width, WIDTH_SIGMA / STEP);
+        let raw_h: Vec<f64> = east.iter().zip(&north).map(|(e, n)| height(*e, *n)).collect();
+        let height = smooth(&raw_h, HEIGHT_SIGMA / STEP);
+
+        let n = s.len();
+        let tangent: Vec<(f64, f64)> = (0..n)
+            .map(|i| {
+                let (a, b) = (i.saturating_sub(1), (i + 1).min(n - 1));
+                let (de, dn) = (east[b] - east[a], north[b] - north[a]);
+                let l = (de * de + dn * dn).sqrt().max(1e-9);
+                (de / l, dn / l)
+            })
+            .collect();
+        let heading: Vec<f64> = tangent.iter().map(|(e, n)| n.atan2(*e)).collect();
+        let mut curvature = vec![0.0; n];
+        for i in 1..n.saturating_sub(1) {
+            let mut d = heading[i + 1] - heading[i - 1];
+            while d > std::f64::consts::PI {
+                d -= 2.0 * std::f64::consts::PI;
+            }
+            while d < -std::f64::consts::PI {
+                d += 2.0 * std::f64::consts::PI;
+            }
+            curvature[i] = d / (2.0 * STEP);
+        }
+        let curvature = smooth(&curvature, 3.0 / STEP);
+        // Recompute the distances along the smoothed line, which is a little shorter than OSM's corners.
+        let mut s2 = vec![0.0; n];
+        for i in 1..n {
+            s2[i] = s2[i - 1] + ((east[i] - east[i - 1]).powi(2) + (north[i] - north[i - 1]).powi(2)).sqrt();
+        }
+        Self {
+            s: s2,
+            east,
+            north,
+            height,
+            width,
+            tangent,
+            curvature,
+        }
+    }
+
+    pub fn len(&self) -> usize {
+        self.s.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.s.is_empty()
+    }
+
+    pub fn length(&self) -> f64 {
+        *self.s.last().unwrap_or(&0.0)
+    }
+
+    /// Unit normal pointing to the left of the driving direction, (east, north).
+    pub fn left(&self, i: usize) -> (f64, f64) {
+        let (te, tn) = self.tangent[i];
+        (-tn, te)
+    }
+
+    /// The station at or before distance `d` and the fraction of the way to the next one.
+    pub fn locate(&self, d: f64) -> (usize, f64) {
+        let n = self.s.len();
+        let i = self.s.partition_point(|v| *v <= d).clamp(1, n - 1) - 1;
+        let span = (self.s[i + 1] - self.s[i]).max(1e-12);
+        (i, ((d - self.s[i]) / span).clamp(0.0, 1.0))
+    }
+
+    /// Linear interpolation of a per-station value at distance `d`.
+    pub fn at(&self, values: &[f64], d: f64) -> f64 {
+        let (i, t) = self.locate(d);
+        values[i] * (1.0 - t) + values[i + 1] * t
+    }
+
+    /// Index of the station nearest to distance `d` along the road.
+    pub fn index_at(&self, d: f64) -> usize {
+        match self.s.binary_search_by(|v| v.total_cmp(&d)) {
+            Ok(i) => i,
+            Err(0) => 0,
+            Err(i) if i >= self.s.len() => self.s.len() - 1,
+            Err(i) => {
+                if d - self.s[i - 1] < self.s[i] - d {
+                    i - 1
+                } else {
+                    i
+                }
+            }
+        }
+    }
+}
+
+/// Gaussian smoothing with the ends extended by point reflection (2 x0 - x_k), which keeps a straight
+/// line straight and the end points where they are.
+pub fn smooth(v: &[f64], sigma: f64) -> Vec<f64> {
+    let n = v.len();
+    if n < 3 || sigma <= 0.0 {
+        return v.to_vec();
+    }
+    let r = (3.0 * sigma).ceil() as isize;
+    let kernel: Vec<f64> = (-r..=r)
+        .map(|k| (-(k as f64).powi(2) / (2.0 * sigma * sigma)).exp())
+        .collect();
+    let total: f64 = kernel.iter().sum();
+    let at = |i: isize| -> f64 {
+        let last = n as isize - 1;
+        if i < 0 {
+            let j = (-i).min(last) as usize;
+            2.0 * v[0] - v[j]
+        } else if i > last {
+            let j = (2 * last - i).max(0) as usize;
+            2.0 * v[n - 1] - v[j]
+        } else {
+            v[i as usize]
+        }
+    };
+    (0..n as isize)
+        .map(|i| (-r..=r).zip(&kernel).map(|(k, w)| at(i + k) * w).sum::<f64>() / total)
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn smoothing_keeps_a_straight_ramp_and_its_ends() {
+        let v: Vec<f64> = (0..50).map(|i| i as f64 * 0.5).collect();
+        let s = smooth(&v, 5.0);
+        for (a, b) in v.iter().zip(&s) {
+            assert!((a - b).abs() < 1e-9);
+        }
+    }
+
+    #[test]
+    fn a_quarter_circle_has_its_radius() {
+        // 100 m straight east, then a left quarter circle of radius 50 m drawn with many short segments.
+        let mut pts = vec![(-100.0, 0.0)];
+        for k in 0..=90 {
+            let a = (k as f64).to_radians();
+            pts.push((50.0 * a.sin(), 50.0 - 50.0 * a.cos()));
+        }
+        pts.push((50.0, 150.0));
+        let w = vec![6.0; pts.len() - 1];
+        let p = Profile::build(&pts, &w, |_, _| 100.0);
+        let mid = p.index_at(100.0 + 50.0 * std::f64::consts::FRAC_PI_4);
+        assert!(
+            (1.0 / p.curvature[mid] - 50.0).abs() < 2.0,
+            "radius {}",
+            1.0 / p.curvature[mid]
+        );
+        assert!(p.height.iter().all(|h| (h - 100.0).abs() < 1e-9));
+        assert!((p.length() - (100.0 + 50.0 * std::f64::consts::FRAC_PI_2 + 100.0)).abs() < 2.0);
+    }
+}
