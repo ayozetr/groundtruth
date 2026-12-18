@@ -24,6 +24,8 @@ pub struct Settings {
     pub tree_reach: f64,
     pub barriers: bool,
     pub reach: f64,
+    /// Also write an Assetto Corsa EVO package (when EVO is installed).
+    pub evo: bool,
 }
 
 /// The command line's defaults.
@@ -39,6 +41,7 @@ impl Default for Settings {
             tree_reach: 120.0,
             barriers: true,
             reach: 250.0,
+            evo: false,
         }
     }
 }

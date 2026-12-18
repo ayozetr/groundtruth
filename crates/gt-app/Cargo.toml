@@ -16,6 +16,7 @@ gt-track = { path = "../gt-track" }
 gt-geo = { path = "../gt-geo" }
 gt-mesh = { path = "../gt-mesh" }
 gt-ac = { path = "../gt-ac" }
+gt-evo = { path = "../gt-evo" }
 anyhow = "1.0.105"
 eframe = "0.38.1"
 egui = "0.38.1"

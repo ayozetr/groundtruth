@@ -1798,6 +1798,7 @@ dependencies = [
  "egui",
  "gt-ac",
  "gt-build",
+ "gt-evo",
  "gt-geo",
  "gt-mesh",
  "gt-track",

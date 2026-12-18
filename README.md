@@ -79,9 +79,9 @@ language picks):
    and the distance to the next, worked out from the AI's line, read the way the stage is driven.
    Picking one shows it on the map.
 4. Choose what the track has in the legend (one way or both, buildings, trees, guardrails and
-   walls, aerial photo, how
-   far the ground reaches) and build it, watching each stage; you can cancel.
-5. Install it in Assetto Corsa or open its folder.
+   walls, aerial photo, how far the ground reaches, and an Assetto Corsa EVO package too when EVO
+   is installed) and build it, watching each stage; you can cancel.
+5. Install it in Assetto Corsa or in EVO, or open its folder.
 
 ```sh
 cargo run -p groundtruth-app

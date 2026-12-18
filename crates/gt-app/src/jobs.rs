@@ -41,7 +41,11 @@ pub fn options(stage: &Stage, settings: &Settings) -> Options {
         reach: settings.reach,
         out: crate::library::tracks_dir(),
         cache: gt_geo::http::Client::default_cache_dir(),
-        formats: vec![gt_build::Format::Ac],
+        formats: if settings.evo {
+            vec![gt_build::Format::Ac, gt_build::Format::Evo]
+        } else {
+            vec![gt_build::Format::Ac]
+        },
         elevation: gt_build::ElevationSource::Auto,
         ortho: if settings.ortho {
             gt_build::OrthoSource::Auto

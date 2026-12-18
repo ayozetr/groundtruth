@@ -66,6 +66,8 @@ pub struct App {
     /// Assetto Corsa's folder: found in Steam's libraries, or typed in once and remembered.
     pub ac: Option<PathBuf>,
     pub ac_typed: String,
+    /// EVO's install, if Steam has it (looked up once).
+    pub evo: Option<std::sync::Arc<gt_evo::game::Game>>,
     pub prefs: Prefs,
     /// A stage the user asked to delete, waiting for them to confirm.
     pub confirm_delete: Option<Stage>,
@@ -109,6 +111,7 @@ impl App {
             install_message: None,
             ac,
             ac_typed: String::new(),
+            evo: gt_evo::game::Game::find().map(Arc::new),
             prefs,
             confirm_delete: None,
             search: Default::default(),

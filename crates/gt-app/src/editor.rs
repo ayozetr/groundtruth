@@ -605,6 +605,7 @@ fn legend(app: &mut App, ui: &mut egui::Ui) {
                 ui.set_width(LEGEND_W);
                 ui.label(theme::heading(t("Qué lleva la pista", "What the track has"), 20.0));
                 ui.add_space(6.0);
+                let app_has_evo = app.evo.is_some();
                 let s = &mut app.stage.settings;
                 swatch_row(ui, theme::ROAD, |ui| {
                     egui::ComboBox::from_id_salt("ways")
@@ -648,6 +649,17 @@ fn legend(app: &mut App, ui: &mut egui::Ui) {
                 swatch_row(ui, theme::PHOTO, |ui| {
                     ui.checkbox(&mut s.ortho, t("Ortofoto (en España)", "Aerial photo (in Spain)"));
                 });
+                if app_has_evo {
+                    swatch_row(ui, theme::INK, |ui| {
+                        ui.checkbox(
+                            &mut s.evo,
+                            t(
+                                "También para Assetto Corsa EVO (en pruebas)",
+                                "Also for Assetto Corsa EVO (experimental)",
+                            ),
+                        );
+                    });
+                }
                 swatch_row(ui, theme::CONTOUR, |ui| {
                     ui.label(t("Terreno a cada lado", "Ground either side"));
                     ui.add(

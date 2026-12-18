@@ -71,6 +71,16 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                     if theme::primary(ui, t("Instalar en Assetto Corsa", "Install in Assetto Corsa"), true).clicked() {
                         app.install_message = Some(install(folder, app.ac.clone()).0);
                     }
+                    let kspkg = folder.with_extension("kspkg");
+                    if let Some(game) = app.evo.clone()
+                        && kspkg.is_file()
+                        && theme::primary(ui, t("Instalar en EVO", "Install in EVO"), true).clicked()
+                    {
+                        app.install_message = Some(match gt_evo::game::install(&kspkg, &game) {
+                            Ok(dest) => format!("{} {}", t("Instalada en", "Installed in"), dest.display()),
+                            Err(e) => format!("{} {e:#}", t("No se pudo instalar:", "It couldn't be installed:")),
+                        });
+                    }
                     if theme::secondary(ui, t("Abrir la carpeta", "Open the folder")).clicked() {
                         crate::library::open_path(folder);
                     }
