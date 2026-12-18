@@ -1,0 +1,23 @@
+[package]
+name = "gt-build"
+description = "From waypoints to finished tracks: the build every front end (command line, app) runs"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[features]
+# Lets a command line take the option enums straight from its arguments.
+clap = ["dep:clap"]
+
+[dependencies]
+gt-track = { path = "../gt-track" }
+gt-geo = { path = "../gt-geo" }
+gt-mesh = { path = "../gt-mesh" }
+gt-ac = { path = "../gt-ac" }
+serde_json = "1.0.157"
+anyhow = "1.0.105"
+clap = { version = "4.6.10", features = ["derive"], optional = true }
+
+[lints]
+workspace = true

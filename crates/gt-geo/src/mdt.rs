@@ -216,7 +216,7 @@ pub struct Mdt05 {
 impl Mdt05 {
     /// Fetches (or reads from the cache) every tile in `tiles`, one at a time to be gentle with the
     /// public service. Tiles outside the coverage are skipped.
-    pub fn load(client: &Client, tiles: &BTreeSet<(i32, i32)>, progress: impl Fn(usize, usize)) -> Result<Self> {
+    pub fn load(client: &Client, tiles: &BTreeSet<(i32, i32)>, mut progress: impl FnMut(usize, usize)) -> Result<Self> {
         let mut out = HashMap::new();
         for (k, t) in tiles.iter().enumerate() {
             progress(k + 1, tiles.len());

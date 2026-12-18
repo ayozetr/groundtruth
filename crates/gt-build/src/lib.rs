@@ -1,4 +1,6 @@
-//! From waypoints to a neutral track, then to each requested format.
+//! From waypoints to finished tracks: roads, route, elevation, geometry, buildings, trees,
+//! cameras, then each requested format. Every front end (the command line, the app) runs this and
+//! gets its progress as [`Event`]s.
 
 use anyhow::{Context, Result};
 use gt_geo::catastro::{self, CATASTRO_ATTRIBUTION};
@@ -14,6 +16,52 @@ use gt_mesh::{Image, Kind, Mesh, Profile, Surface, road, terrain};
 use gt_track::{Meta, Track};
 use std::path::PathBuf;
 use std::time::Instant;
+
+/// What part of the build an [`Event`] belongs to, in the order they run.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Stage {
+    Roads,
+    Elevation,
+    Route,
+    Orthophoto,
+    Geometry,
+    Buildings,
+    Trees,
+    Cameras,
+    Ac,
+    Problem,
+    Gltf,
+    Done,
+}
+
+impl Stage {
+    /// A short lowercase name, as the command line prints it.
+    pub fn name(self) -> &'static str {
+        match self {
+            Stage::Roads => "roads",
+            Stage::Elevation => "elevation",
+            Stage::Route => "route",
+            Stage::Orthophoto => "orthophoto",
+            Stage::Geometry => "geometry",
+            Stage::Buildings => "buildings",
+            Stage::Trees => "trees",
+            Stage::Cameras => "cameras",
+            Stage::Ac => "ac",
+            Stage::Problem => "problem",
+            Stage::Gltf => "gltf",
+            Stage::Done => "done",
+        }
+    }
+}
+
+/// One line of progress.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Event {
+    pub stage: Stage,
+    pub text: String,
+    /// For stages that fetch in pieces: this piece and how many there are.
+    pub step: Option<(usize, usize)>,
+}
 
 pub struct Options {
     pub waypoints: Vec<LatLon>,
@@ -59,7 +107,8 @@ fn inside(ring: &[(f64, f64)], e: f64, n: f64) -> bool {
 }
 
 /// Whether terrain tiles get an orthophoto.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "clap", derive(clap::ValueEnum))]
 pub enum OrthoSource {
     /// PNOA (IGN) when the whole route is in Spain, else the generic ground texture.
     Auto,
@@ -70,7 +119,24 @@ pub enum OrthoSource {
 /// Fetches an orthophoto for each terrain tile and maps it onto the tile: the image covers the
 /// tile's latitude-longitude box and each vertex's UV comes from its own coordinates, so the
 /// photo lies where it was taken. Returns the images, indexed by `Mesh::image`.
-fn drape_orthophotos(client: &Client, frame: &LocalFrame, tiles: &mut [Mesh], res_m: f64) -> Result<Vec<Image>> {
+fn drape_orthophotos(
+    client: &Client,
+    frame: &LocalFrame,
+    tiles: &mut [Mesh],
+    res_m: f64,
+    progress: &mut dyn FnMut(Event),
+) -> Result<Vec<Image>> {
+    #[allow(unused_macros)]
+    macro_rules! say {
+        ($stage:ident, $($arg:tt)+) => {
+            progress(Event { stage: Stage::$stage, text: format!($($arg)+), step: None })
+        };
+    }
+    macro_rules! tick {
+        ($stage:ident, $k:expr, $n:expr, $($arg:tt)+) => {
+            progress(Event { stage: Stage::$stage, text: format!($($arg)+), step: Some(($k, $n)) })
+        };
+    }
     let mut images = Vec::new();
     let n = tiles.iter().filter(|m| m.kind == Kind::Terrain).count();
     for m in tiles.iter_mut().filter(|m| m.kind == Kind::Terrain) {
@@ -113,15 +179,14 @@ fn drape_orthophotos(client: &Client, frame: &LocalFrame, tiles: &mut [Mesh], re
             rgba: photo.rgba,
         });
         let k = images.len();
-        if k == 1 || k == n || k % 25 == 0 {
-            println!("orthophoto: PNOA tile {k}/{n} ({w}x{h} px)");
-        }
+        tick!(Orthophoto, k, n, "PNOA tile {k}/{n} ({w}x{h} px)");
     }
     Ok(images)
 }
 
 /// Where heights come from.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "clap", derive(clap::ValueEnum))]
 pub enum ElevationSource {
     /// IGN MDT05 (5 m, bare ground) when the whole route is in Spain, else Copernicus.
     Auto,
@@ -132,7 +197,8 @@ pub enum ElevationSource {
 }
 
 /// What to write. Each game is an exporter of the same neutral track.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "clap", derive(clap::ValueEnum))]
 pub enum Format {
     /// Assetto Corsa track folder.
     Ac,
@@ -301,7 +367,19 @@ fn geojson(r: &route::Route, names: &[String]) -> String {
     .expect("a JSON value always serialises")
 }
 
-pub fn generate(o: &Options) -> Result<Option<PathBuf>> {
+/// Builds the track `o` describes, reporting each step to `progress`. Returns the AC folder when
+/// the AC format was asked for.
+pub fn generate(o: &Options, progress: &mut dyn FnMut(Event)) -> Result<Option<PathBuf>> {
+    macro_rules! say {
+        ($stage:ident, $($arg:tt)+) => {
+            progress(Event { stage: Stage::$stage, text: format!($($arg)+), step: None })
+        };
+    }
+    macro_rules! tick {
+        ($stage:ident, $k:expr, $n:expr, $($arg:tt)+) => {
+            progress(Event { stage: Stage::$stage, text: format!($($arg)+), step: Some(($k, $n)) })
+        };
+    }
     let t0 = Instant::now();
     let client = Client::new(o.cache.clone())?;
 
@@ -316,12 +394,16 @@ pub fn generate(o: &Options) -> Result<Option<PathBuf>> {
             .fold(0.0, f64::max)
     };
     let area = BBox::around(&o.waypoints, (span * 0.3).clamp(1000.0, 5000.0));
-    println!(
-        "roads: asking Overpass for {:.4},{:.4} - {:.4},{:.4}",
-        area.south, area.west, area.north, area.east
+    say!(
+        Roads,
+        "asking Overpass for {:.4},{:.4} - {:.4},{:.4}",
+        area.south,
+        area.west,
+        area.north,
+        area.east
     );
     let data = osm::fetch(&client, area)?;
-    println!("roads: {} ways, {} nodes", data.ways.len(), data.nodes.len());
+    say!(Roads, "{} ways, {} nodes", data.ways.len(), data.nodes.len());
     let r = route::plan(&data, &o.waypoints, 100.0)?;
     let names = road_names(&data, &r);
 
@@ -344,17 +426,14 @@ pub fn generate(o: &Options) -> Result<Option<PathBuf>> {
         ElevationSource::Mdt05 => true,
         ElevationSource::Auto => r.points.iter().all(|p| mdt::in_spain(*p)),
     };
-    println!("elevation: loading Copernicus GLO-30");
+    say!(Elevation, "loading Copernicus GLO-30");
     let copernicus = Dem::load(&client, BBox::around(&r.points, margin))?;
     let mdt05 = if use_mdt {
         let tiles = mdt::tiles_along(&r.points, margin);
-        let m = Mdt05::load(&client, &tiles, |k, n| {
-            if k == 1 || k == n || k % 10 == 0 {
-                println!("elevation: IGN MDT05 tile {k}/{n}");
-            }
-        })?;
-        println!(
-            "elevation: MDT05 5 m from {} tiles, Copernicus where it has no data",
+        let m = Mdt05::load(&client, &tiles, |k, n| tick!(Elevation, k, n, "IGN MDT05 tile {k}/{n}"))?;
+        say!(
+            Elevation,
+            "MDT05 5 m from {} tiles, Copernicus where it has no data",
             m.len()
         );
         (!m.is_empty()).then_some(m)
@@ -374,11 +453,12 @@ pub fn generate(o: &Options) -> Result<Option<PathBuf>> {
         .map(|r| r.1 - r.0)
         .sum();
     if unsealed_m > 0.0 {
-        println!("route: {:.2} km unsealed (gravel or dirt)", unsealed_m / 1000.0);
+        say!(Route, "{:.2} km unsealed (gravel or dirt)", unsealed_m / 1000.0);
     }
     let h_ref = p.height[0];
-    println!(
-        "route: {:.2} km on {}",
+    say!(
+        Route,
+        "{:.2} km on {}",
         p.length() / 1000.0,
         if names.is_empty() {
             "unnamed roads".into()
@@ -394,7 +474,8 @@ pub fn generate(o: &Options) -> Result<Option<PathBuf>> {
         .map(|i| p.s[i])
         .collect();
     if let (Some(a), Some(b)) = (folds.first(), folds.last()) {
-        println!(
+        say!(
+            Route,
             "warning: {} m of bends too tight to draw cleanly, between {a:.0} m and {b:.0} m",
             folds.len()
         );
@@ -404,7 +485,7 @@ pub fn generate(o: &Options) -> Result<Option<PathBuf>> {
         .iter()
         .map(|k| 1.0 / k.abs().max(1e-6))
         .fold(f64::MAX, f64::min);
-    println!("route: tightest bend radius {tightest:.0} m");
+    say!(Route, "tightest bend radius {tightest:.0} m");
 
     let mut meshes = road::road_meshes(&p, h_ref);
     meshes.extend(road::end_walls(&p, h_ref));
@@ -414,13 +495,14 @@ pub fn generate(o: &Options) -> Result<Option<PathBuf>> {
         OrthoSource::Auto => r.points.iter().all(|p| mdt::in_spain(*p)),
     };
     let images = if use_ortho {
-        drape_orthophotos(&client, &frame, &mut ground, o.ortho_res)?
+        drape_orthophotos(&client, &frame, &mut ground, o.ortho_res, progress)?
     } else {
         Vec::new()
     };
     let tri: usize = ground.iter().map(|m| m.triangles.len()).sum();
-    println!(
-        "geometry: {} road and verge meshes, {} terrain meshes ({tri} triangles)",
+    say!(
+        Geometry,
+        "{} road and verge meshes, {} terrain meshes ({tri} triangles)",
         meshes.len(),
         ground.len()
     );
@@ -437,15 +519,13 @@ pub fn generate(o: &Options) -> Result<Option<PathBuf>> {
         let outlines: Vec<(Vec<LatLon>, u32)> = if r.points.iter().all(|p| mdt::in_spain(*p)) {
             building_source = Some(CATASTRO_ATTRIBUTION);
             catastro::load(&client, &r.points, reach, |k, n| {
-                if k == 1 || k == n || k % 10 == 0 {
-                    println!("buildings: Catastro tile {k}/{n}");
-                }
+                tick!(Buildings, k, n, "Catastro tile {k}/{n}")
             })?
             .into_iter()
             .map(|part| (part.outline, part.floors))
             .collect()
         } else {
-            println!("buildings: asking Overpass for OSM buildings");
+            say!(Buildings, "asking Overpass for OSM buildings");
             building_source = Some(OSM_BUILDINGS_ATTRIBUTION);
             osm::fetch_buildings(&client, &r.points, reach)?
                 .into_iter()
@@ -466,8 +546,9 @@ pub fn generate(o: &Options) -> Result<Option<PathBuf>> {
         let bm = gt_mesh::buildings::building_meshes(&kept, h_ref, |e, n| {
             terrain::ground_height(&p, &idx, e, n, height(e, n))
         });
-        println!(
-            "buildings: {building_count} parts within {reach:.0} m in {} meshes ({on_road} left out for touching the road)",
+        say!(
+            Buildings,
+            "{building_count} parts within {reach:.0} m in {} meshes ({on_road} left out for touching the road)",
             bm.len()
         );
         meshes.extend(bm);
@@ -475,7 +556,7 @@ pub fn generate(o: &Options) -> Result<Option<PathBuf>> {
 
     let mut tree_count = 0;
     if o.trees {
-        println!("trees: reading ESA WorldCover");
+        say!(Trees, "reading ESA WorldCover");
         let mut wc = WorldCover::new(&client);
         let mut failure = None;
         let idx = terrain::StationIndex::new(&p);
@@ -517,7 +598,7 @@ pub fn generate(o: &Options) -> Result<Option<PathBuf>> {
         trunks.extend(trees.iter().map(|t| (t.east, t.north)));
         let tree_meshes = gt_mesh::trees::tree_meshes(&trees, h_ref, TREE_VIEW_M);
         let colliders = gt_mesh::trees::trunk_colliders(&p, &trees, h_ref, TREE_COLLIDE_M);
-        println!("trees: {tree_count} in {} meshes", tree_meshes.len());
+        say!(Trees, "{tree_count} in {} meshes", tree_meshes.len());
         meshes.extend(tree_meshes);
         meshes.extend(colliders);
     }
@@ -603,7 +684,7 @@ pub fn generate(o: &Options) -> Result<Option<PathBuf>> {
         .map(|v| gt_track::cameras::plan(&v.profile, track.h_ref, ground, blocked))
         .collect();
     for (v, c) in track.variants.iter_mut().zip(cams) {
-        println!("cameras: {} TV cameras ({})", c.len(), v.name);
+        say!(Cameras, "{} TV cameras ({})", c.len(), v.name);
         v.cameras = c;
     }
 
@@ -613,20 +694,21 @@ pub fn generate(o: &Options) -> Result<Option<PathBuf>> {
             Format::Ac => {
                 let written =
                     gt_ac::track::write_track(&dir, &track).with_context(|| format!("writing {}", dir.display()))?;
-                println!(
-                    "ac: {} ({:.1} MB of KN5)",
+                say!(
+                    Ac,
+                    "{} ({:.1} MB of KN5)",
                     dir.display(),
                     written.kn5_bytes as f64 / 1e6
                 );
                 for (name, line, pits) in &written.variants {
-                    println!("ac: {name}: {} AI points, {pits} grid spots", line.pos.len());
+                    say!(Ac, "{name}: {} AI points, {pits} grid spots", line.pos.len());
                 }
                 let problems = gt_ac::track::validate(&dir, &id)?;
                 for pr in &problems {
-                    println!("problem: {pr}");
+                    say!(Problem, "{pr}");
                 }
                 anyhow::ensure!(problems.is_empty(), "the AC track failed validation");
-                println!("ac: validation ok");
+                say!(Ac, "validation ok");
                 ac_dir = Some(dir.clone());
             }
             Format::Gltf => {
@@ -637,11 +719,11 @@ pub fn generate(o: &Options) -> Result<Option<PathBuf>> {
                     .with_context(|| format!("writing {}", glb.display()))?;
                 std::fs::write(&json, gt_track::json::track_json(&track))
                     .with_context(|| format!("writing {}", json.display()))?;
-                println!("gltf: {} and {}", glb.display(), json.display());
+                say!(Gltf, "{} and {}", glb.display(), json.display());
             }
         }
     }
-    println!("done in {:.1} s", t0.elapsed().as_secs_f64());
+    say!(Done, "in {:.1} s", t0.elapsed().as_secs_f64());
     Ok(ac_dir)
 }
 

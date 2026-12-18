@@ -265,10 +265,9 @@ dependencies = [
  "anyhow",
  "clap",
  "gt-ac",
+ "gt-build",
  "gt-geo",
- "gt-mesh",
  "gt-track",
- "serde_json",
 ]
 
 [[package]]
@@ -281,6 +280,19 @@ dependencies = [
  "gt-track",
  "png",
  "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "gt-build"
+version = "0.1.0-dev"
+dependencies = [
+ "anyhow",
+ "clap",
+ "gt-ac",
+ "gt-geo",
+ "gt-mesh",
+ "gt-track",
  "serde_json",
 ]
 

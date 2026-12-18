@@ -93,7 +93,12 @@ pub fn parse(body: &[u8]) -> Result<Vec<Part>> {
 }
 
 /// Every building part within `margin_m` of the route, fetched tile by tile (cached), each once.
-pub fn load(client: &Client, route: &[LatLon], margin_m: f64, progress: impl Fn(usize, usize)) -> Result<Vec<Part>> {
+pub fn load(
+    client: &Client,
+    route: &[LatLon],
+    margin_m: f64,
+    mut progress: impl FnMut(usize, usize),
+) -> Result<Vec<Part>> {
     let tiles: BTreeSet<(i32, i32)> = cells_along(route, margin_m, TILE_DEG);
     let mut seen = HashSet::new();
     let mut out = Vec::new();

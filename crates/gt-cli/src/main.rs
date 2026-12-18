@@ -1,7 +1,5 @@
 //! `groundtruth`: build an Assetto Corsa track from a real road.
 
-mod pipeline;
-
 use anyhow::Result;
 use clap::{Parser, Subcommand};
 use gt_geo::LatLon;
@@ -58,13 +56,13 @@ enum Command {
         cache: Option<PathBuf>,
         /// Formats to write, comma-separated: ac (Assetto Corsa), gltf (neutral glTF + JSON).
         #[arg(long, value_delimiter = ',', default_value = "ac")]
-        format: Vec<pipeline::Format>,
+        format: Vec<gt_build::Format>,
         /// Elevation source: auto (IGN MDT05 in Spain, else Copernicus), copernicus, mdt05.
         #[arg(long, value_enum, default_value = "auto")]
-        elevation: pipeline::ElevationSource,
+        elevation: gt_build::ElevationSource,
         /// Orthophoto on the terrain: auto (PNOA in Spain, else none), none.
         #[arg(long, value_enum, default_value = "auto")]
-        ortho: pipeline::OrthoSource,
+        ortho: gt_build::OrthoSource,
         /// Orthophoto resolution, metres per pixel (PNOA has 0.25 m; finer makes bigger tracks).
         #[arg(long, default_value_t = 0.5)]
         ortho_res: f64,
@@ -124,6 +122,20 @@ enum Trees {
     None,
 }
 
+/// Prints the build's progress as the command line always has: one line per step, and for steps
+/// fetched in pieces only the first, every tenth and the last.
+fn print_event(e: gt_build::Event) {
+    if let Some((k, n)) = e.step
+        && !(k == 1 || k == n || k % 10 == 0)
+    {
+        return;
+    }
+    match e.stage {
+        gt_build::Stage::Done => println!("done {}", e.text),
+        stage => println!("{}: {}", stage.name(), e.text),
+    }
+}
+
 fn ac_dir(given: Option<PathBuf>) -> Result<PathBuf> {
     given.or_else(gt_ac::install::find_ac).ok_or_else(|| {
         anyhow::anyhow!("Assetto Corsa wasn't found in any Steam library; pass --ac-dir <its install folder>")
@@ -160,31 +172,34 @@ fn main() -> Result<()> {
             let mut waypoints = vec![from];
             waypoints.extend(via);
             waypoints.push(to);
-            let dir = pipeline::generate(&pipeline::Options {
-                waypoints,
-                name,
-                id,
-                country,
-                city,
-                reach,
-                out,
-                cache: cache.unwrap_or_else(gt_geo::http::Client::default_cache_dir),
-                formats: format,
-                elevation,
-                ortho,
-                ortho_res,
-                trees: trees == Trees::Auto,
-                tree_spacing,
-                tree_reach,
-                buildings: buildings == Trees::Auto,
-                building_reach,
-                directions: match layouts {
-                    Layouts::Forward => gt_track::Directions::Forward,
-                    Layouts::Reverse => gt_track::Directions::Reverse,
-                    Layouts::Both => gt_track::Directions::Both,
+            let dir = gt_build::generate(
+                &gt_build::Options {
+                    waypoints,
+                    name,
+                    id,
+                    country,
+                    city,
+                    reach,
+                    out,
+                    cache: cache.unwrap_or_else(gt_geo::http::Client::default_cache_dir),
+                    formats: format,
+                    elevation,
+                    ortho,
+                    ortho_res,
+                    trees: trees == Trees::Auto,
+                    tree_spacing,
+                    tree_reach,
+                    buildings: buildings == Trees::Auto,
+                    building_reach,
+                    directions: match layouts {
+                        Layouts::Forward => gt_track::Directions::Forward,
+                        Layouts::Reverse => gt_track::Directions::Reverse,
+                        Layouts::Both => gt_track::Directions::Both,
+                    },
+                    racing_line: ai_line == AiLine::Racing,
                 },
-                racing_line: ai_line == AiLine::Racing,
-            })?;
+                &mut print_event,
+            )?;
             if install {
                 let dir = dir.ok_or_else(|| anyhow::anyhow!("--install needs the ac format"))?;
                 let dest = gt_ac::install::install(&dir, &ac_dir(ac)?)?;

@@ -121,6 +121,7 @@ backoff.
 | `crates/gt-mesh` | Centreline profile, surfaces, road and verges, terrain, trees, buildings, end walls (game-neutral: east-north-up metres) |
 | `crates/gt-track` | The neutral track: layout (grid, gates), AI path with speeds, metadata; glTF and JSON export |
 | `crates/gt-ac` | Assetto Corsa exporter: KN5, DDS, `fast_lane.ai`, ini and UI files, validation, install |
+| `crates/gt-build` | The build every front end runs, from waypoints to finished tracks, reporting progress as events |
 | `crates/gt-cli` | The `groundtruth` command |
 
 ```sh
