@@ -1,0 +1,100 @@
+# Groundtruth
+
+Build drivable [Assetto Corsa](https://store.steampowered.com/app/244210/) tracks from real roads.
+Give it two points on a map and it follows the roads between them, lays them over the real terrain
+and writes a track folder ready for `content/tracks`. Linux first, Windows too.
+
+It uses open data only: roads from OpenStreetMap, elevation from the Copernicus GLO-30 DEM. Tracks
+can be shared, with the attribution each one carries.
+
+> **Status: early development.** The command-line generator works end to end and checks its own
+> output, but the tracks haven't been driven in game yet. There's no desktop app yet.
+
+## What a track has today
+
+- The road as OSM maps it, smoothed into a real alignment, with its width from the OSM tags, edge
+  lines and a dashed centre line.
+- Grass verges, and the ground out to 250 m either side shaped from the DEM, with cuttings and
+  embankments where the road meets it.
+- A start grid (up to 5 cars), timing gates, a hot-lap start, invisible walls at both ends.
+- An AI line along the centreline with a speed profile, and pace hints that stop the AI after the
+  finish.
+- `map.png`, the UI images and `ui_track.json` for the game and Content Manager.
+
+Not yet: trees, buildings, signs, junctions with side roads, a racing line, cameras, a GUI.
+
+## Requirements
+
+- Rust 1.95 or newer, to build.
+- Assetto Corsa (Steam), to drive the tracks. On Linux it runs under Proton; Groundtruth finds it in
+  any Steam library, including Flatpak and Snap installs.
+- Internet the first time an area is built. Downloads are cached and later builds work offline.
+
+## Build
+
+```sh
+git clone https://github.com/ayozetr/groundtruth.git
+cd groundtruth
+cargo build --release
+```
+
+The binary is `target/release/groundtruth`.
+
+## Usage
+
+```sh
+# A track along the roads from one point to another ("lat,lon"), passing a waypoint.
+groundtruth generate \
+  --from 28.42629,-16.38519 \
+  --via 28.40746,-16.4239 \
+  --to 28.37923,-16.45917 \
+  --country Spain --city Tenerife
+
+# Same, and copy it into Assetto Corsa.
+groundtruth generate --from ... --to ... --install
+
+# Install a track folder you built earlier.
+groundtruth install tracks/gt_carretera_de_la_esperanza_tf_24
+
+# Check a track folder, or list what's in a KN5.
+groundtruth validate tracks/gt_carretera_de_la_esperanza_tf_24
+groundtruth inspect tracks/gt_carretera_de_la_esperanza_tf_24/gt_carretera_de_la_esperanza_tf_24.kn5
+```
+
+The route is the shortest drive between the points, preferring proper roads over tracks and
+service roads. Add `--via` points (in order) to force a particular road.
+
+Options for `generate`:
+
+| Option | Default | |
+|---|---|---|
+| `--name` | the road's OSM name | Name shown in game |
+| `--id` | made from the name | Folder and KN5 name |
+| `--reach` | 250 | Metres of terrain either side of the road |
+| `--out` | `tracks` | Where track folders are written |
+| `--ac-dir` | found automatically | Assetto Corsa's install folder |
+| `--cache` | `~/.cache/groundtruth` | Download cache |
+
+The public Overpass servers are often busy; Groundtruth tries several mirrors and retries with
+backoff.
+
+## Layout
+
+| Crate | |
+|---|---|
+| `crates/gt-geo` | Local metric frame, OSM via Overpass, routing, Copernicus DEM, HTTP cache |
+| `crates/gt-mesh` | Centreline profile, road and verges, terrain, end walls |
+| `crates/gt-ac` | KN5, DDS, `fast_lane.ai`, ini and UI files, track folder, validation, install |
+| `crates/gt-cli` | The `groundtruth` command |
+
+```sh
+cargo test --workspace
+```
+
+Set `GT_TEST_DEM` to a Copernicus tile (`Copernicus_DSM_COG_10_N28_00_W017_00_DEM.tif`) to also
+check real DEM reading against Teide's summit.
+
+## Licence
+
+GPL-3.0-or-later. See `LICENSE`, and `THIRD_PARTY_NOTICES.md` for the format references and the
+data licences that apply to built tracks.

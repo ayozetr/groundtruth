@@ -1,0 +1,308 @@
+//! From waypoints to a track folder: roads, route, elevation, geometry, files.
+
+use anyhow::{Context, Result};
+use gt_ac::files::UiInfo;
+use gt_ac::track::{self, TrackInput};
+use gt_geo::dem::{COPERNICUS_ATTRIBUTION, Dem};
+use gt_geo::http::Client;
+use gt_geo::osm::{self, BBox, Way};
+use gt_geo::route;
+use gt_geo::{LatLon, LocalFrame};
+use gt_mesh::{Profile, road, terrain};
+use std::path::PathBuf;
+use std::time::Instant;
+
+pub struct Options {
+    pub waypoints: Vec<LatLon>,
+    pub name: Option<String>,
+    pub id: Option<String>,
+    pub country: String,
+    pub city: String,
+    pub reach: f64,
+    pub out: PathBuf,
+    pub cache: PathBuf,
+}
+
+const OSM_ATTRIBUTION: &str = "Roads: © OpenStreetMap contributors, available under the Open Database Licence \
+(ODbL), https://www.openstreetmap.org/copyright. The road centreline this track was built from is in \
+centreline.geojson, under the ODbL.";
+
+/// Carriageway width in metres from a way's tags: `width`, else `lanes`, else `narrow`, else its class.
+pub fn road_width(w: &Way) -> f64 {
+    if let Some(v) = w.tag("width").and_then(|s| {
+        s.trim()
+            .trim_end_matches('m')
+            .trim()
+            .replace(',', ".")
+            .parse::<f64>()
+            .ok()
+    }) && (2.0..40.0).contains(&v)
+    {
+        return v.max(3.0);
+    }
+    if let Some(l) = w
+        .tag("lanes")
+        .and_then(|s| s.trim().parse::<f64>().ok())
+        .filter(|l| (1.0..=8.0).contains(l))
+    {
+        return (l * 3.2).max(4.0);
+    }
+    if w.tag("narrow") == Some("yes") {
+        return 4.5;
+    }
+    match w.tag("highway") {
+        Some("motorway") => 11.0,
+        Some("trunk") => 9.0,
+        Some("primary") => 7.5,
+        Some("secondary") => 6.5,
+        Some("tertiary") => 6.0,
+        Some("unclassified") | Some("residential") => 5.5,
+        Some("living_street") => 4.5,
+        Some("service") => 4.0,
+        Some("track") => 3.5,
+        Some(h) if h.ends_with("_link") => 5.0,
+        _ => 5.5,
+    }
+}
+
+/// Lowercase ASCII, digits and underscores, accents folded.
+pub fn slug(name: &str) -> String {
+    let mut out = String::new();
+    for c in name.chars() {
+        let c = match c {
+            'á' | 'à' | 'ä' | 'â' | 'Á' | 'À' | 'Ä' | 'Â' => 'a',
+            'é' | 'è' | 'ë' | 'ê' | 'É' | 'È' | 'Ë' | 'Ê' => 'e',
+            'í' | 'ì' | 'ï' | 'î' | 'Í' | 'Ì' | 'Ï' | 'Î' => 'i',
+            'ó' | 'ò' | 'ö' | 'ô' | 'Ó' | 'Ò' | 'Ö' | 'Ô' => 'o',
+            'ú' | 'ù' | 'ü' | 'û' | 'Ú' | 'Ù' | 'Ü' | 'Û' => 'u',
+            'ñ' | 'Ñ' => 'n',
+            'ç' | 'Ç' => 'c',
+            c => c,
+        };
+        if c.is_ascii_alphanumeric() {
+            out.push(c.to_ascii_lowercase());
+        } else if !out.ends_with('_') && !out.is_empty() {
+            out.push('_');
+        }
+    }
+    let out = out.trim_end_matches('_').to_string();
+    if out.is_empty() {
+        "groundtruth_track".into()
+    } else {
+        format!("gt_{out}")
+    }
+}
+
+/// The names of the roads the route runs on, longest share first, without repeats.
+fn road_names(data: &osm::RoadData, r: &route::Route) -> Vec<String> {
+    let mut names: Vec<String> = Vec::new();
+    for &wi in &r.segment_way {
+        let w = &data.ways[wi];
+        let label = match (w.tag("name"), w.tag("ref")) {
+            (Some(n), Some(r)) => Some(format!("{n} ({r})")),
+            (Some(n), None) => Some(n.to_string()),
+            (None, Some(r)) => Some(r.to_string()),
+            (None, None) => None,
+        };
+        if let Some(n) = label
+            && !names.contains(&n)
+        {
+            names.push(n);
+        }
+    }
+    names
+}
+
+fn geojson(r: &route::Route, names: &[String]) -> String {
+    let coords: Vec<[f64; 2]> = r.points.iter().map(|p| [p.lon, p.lat]).collect();
+    serde_json::to_string_pretty(&serde_json::json!({
+        "type": "FeatureCollection",
+        "features": [{
+            "type": "Feature",
+            "properties": { "roads": names, "source": "OpenStreetMap", "license": "ODbL-1.0" },
+            "geometry": { "type": "LineString", "coordinates": coords },
+        }],
+    }))
+    .expect("a JSON value always serialises")
+}
+
+pub fn generate(o: &Options) -> Result<PathBuf> {
+    let t0 = Instant::now();
+    let client = Client::new(o.cache.clone())?;
+
+    let span = {
+        let f = LocalFrame::new(o.waypoints[0]);
+        o.waypoints
+            .iter()
+            .map(|p| {
+                let (e, n) = f.to_en(*p);
+                (e * e + n * n).sqrt()
+            })
+            .fold(0.0, f64::max)
+    };
+    let area = BBox::around(&o.waypoints, (span * 0.3).clamp(1000.0, 5000.0));
+    println!(
+        "roads: asking Overpass for {:.4},{:.4} - {:.4},{:.4}",
+        area.south, area.west, area.north, area.east
+    );
+    let data = osm::fetch(&client, area)?;
+    println!("roads: {} ways, {} nodes", data.ways.len(), data.nodes.len());
+    let r = route::plan(&data, &o.waypoints, 100.0)?;
+    let names = road_names(&data, &r);
+
+    // The local frame's origin is the middle of the route, so coordinates stay small.
+    let (mut lat0, mut lat1, mut lon0, mut lon1) = (90.0f64, -90.0f64, 180.0f64, -180.0f64);
+    for p in &r.points {
+        lat0 = lat0.min(p.lat);
+        lat1 = lat1.max(p.lat);
+        lon0 = lon0.min(p.lon);
+        lon1 = lon1.max(p.lon);
+    }
+    let frame = LocalFrame::new(LatLon::new((lat0 + lat1) / 2.0, (lon0 + lon1) / 2.0));
+    let pts: Vec<(f64, f64)> = r.points.iter().map(|p| frame.to_en(*p)).collect();
+    let widths: Vec<f64> = r.segment_way.iter().map(|&wi| road_width(&data.ways[wi])).collect();
+
+    let dem_area = BBox::around(&r.points, o.reach + 200.0);
+    println!("elevation: loading Copernicus GLO-30");
+    let dem = Dem::load(&client, dem_area)?;
+    let height = |e: f64, n: f64| dem.sample(frame.to_latlon(e, n));
+    let p = Profile::build(&pts, &widths, height);
+    let h_ref = p.height[0];
+    println!(
+        "route: {:.2} km on {}",
+        p.length() / 1000.0,
+        if names.is_empty() {
+            "unnamed roads".into()
+        } else {
+            names.join(", ")
+        }
+    );
+
+    // A bend tighter than the road's half width plus its verge folds the inside of the ribbon over
+    // itself. Real roads rarely have one; a route that doubles back on itself does.
+    let folds: Vec<f64> = (0..p.len())
+        .filter(|&i| p.curvature[i].abs() * (p.width[i] / 2.0 + road::VERGE) > 1.0)
+        .map(|i| p.s[i])
+        .collect();
+    if let (Some(a), Some(b)) = (folds.first(), folds.last()) {
+        println!(
+            "warning: {} m of bends too tight to draw cleanly, between {a:.0} m and {b:.0} m",
+            folds.len()
+        );
+    }
+    let tightest = p
+        .curvature
+        .iter()
+        .map(|k| 1.0 / k.abs().max(1e-6))
+        .fold(f64::MAX, f64::min);
+    println!("route: tightest bend radius {tightest:.0} m");
+
+    let mut meshes = road::road_meshes(&p, h_ref);
+    meshes.extend(road::end_walls(&p, h_ref));
+    let ground = terrain::terrain_meshes(&p, o.reach, h_ref, height);
+    let tri: usize = ground.iter().map(|m| m.triangles.len()).sum();
+    println!(
+        "geometry: {} road and verge meshes, {} terrain meshes ({tri} triangles)",
+        meshes.len(),
+        ground.len()
+    );
+    meshes.extend(ground);
+
+    let name = o
+        .name
+        .clone()
+        .unwrap_or_else(|| names.first().cloned().unwrap_or_else(|| "Real road".into()));
+    let id = o.id.clone().unwrap_or_else(|| slug(&name));
+    let dir = o.out.join(&id);
+    let description = format!(
+        "{:.1} km of real road{}, built by Groundtruth from OpenStreetMap and Copernicus elevation data.",
+        p.length() / 1000.0,
+        if names.is_empty() {
+            String::new()
+        } else {
+            format!(" ({})", names.join(", "))
+        }
+    );
+    let wmin = p.width.iter().cloned().fold(f64::MAX, f64::min);
+    let wmax = p.width.iter().cloned().fold(0.0, f64::max);
+    let attribution = format!(
+        "{name}\nBuilt with Groundtruth (GPL-3.0-or-later).\n\n{OSM_ATTRIBUTION}\n\n{COPERNICUS_ATTRIBUTION}\n\nThe real road may be open to traffic: this is a simulation, not a guide to driving it.\n"
+    );
+    let year = 2026;
+    let written = track::write_track(
+        &dir,
+        TrackInput {
+            id: &id,
+            profile: &p,
+            h_ref,
+            meshes,
+            ui: UiInfo {
+                name: &name,
+                description: &description,
+                country: &o.country,
+                city: &o.city,
+                lat: frame.origin.lat,
+                lon: frame.origin.lon,
+                length_m: p.length(),
+                width_m: (wmin, wmax),
+                pitboxes: 0,
+                version: env!("CARGO_PKG_VERSION"),
+                year,
+            },
+            attribution: &attribution,
+            centreline_geojson: &geojson(&r, &names),
+        },
+    )
+    .with_context(|| format!("writing {}", dir.display()))?;
+    println!(
+        "track: {} ({:.1} MB KN5, {} AI points, {} grid spots) in {:.1} s",
+        dir.display(),
+        written.kn5_bytes as f64 / 1e6,
+        written.ai.pos.len(),
+        written.pitboxes,
+        t0.elapsed().as_secs_f64()
+    );
+    let problems = track::validate(&dir, &id)?;
+    for pr in &problems {
+        println!("problem: {pr}");
+    }
+    anyhow::ensure!(problems.is_empty(), "the track failed validation");
+    println!("validation: ok");
+    Ok(dir)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::HashMap;
+
+    fn way(tags: &[(&str, &str)]) -> Way {
+        Way {
+            id: 1,
+            nodes: vec![],
+            tags: tags
+                .iter()
+                .map(|(k, v)| (k.to_string(), v.to_string()))
+                .collect::<HashMap<_, _>>(),
+        }
+    }
+
+    #[test]
+    fn width_from_tags() {
+        assert_eq!(road_width(&way(&[("highway", "tertiary"), ("width", "7 m")])), 7.0);
+        assert_eq!(road_width(&way(&[("highway", "tertiary"), ("width", "6,5")])), 6.5);
+        assert_eq!(road_width(&way(&[("highway", "secondary"), ("lanes", "1")])), 4.0);
+        assert_eq!(road_width(&way(&[("highway", "secondary")])), 6.5);
+        assert_eq!(road_width(&way(&[("highway", "track"), ("width", "200")])), 3.5);
+    }
+
+    #[test]
+    fn slugs_fold_accents() {
+        assert_eq!(
+            slug("Carretera de La Esperanza (TF-24)"),
+            "gt_carretera_de_la_esperanza_tf_24"
+        );
+        assert_eq!(slug("Subida a Ñuñoa"), "gt_subida_a_nunoa");
+        assert_eq!(slug("--"), "groundtruth_track");
+    }
+}

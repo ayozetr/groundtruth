@@ -1,0 +1,152 @@
+//! `groundtruth`: build an Assetto Corsa track from a real road.
+
+mod pipeline;
+
+use anyhow::Result;
+use clap::{Parser, Subcommand};
+use gt_geo::LatLon;
+use std::path::PathBuf;
+
+#[derive(Parser)]
+#[command(
+    version,
+    about = "Build drivable Assetto Corsa tracks from real roads (OpenStreetMap + Copernicus DEM)"
+)]
+struct Cli {
+    #[command(subcommand)]
+    command: Command,
+}
+
+#[derive(Subcommand)]
+enum Command {
+    /// Build a point-to-point track along the roads from one point to another.
+    Generate {
+        /// Start, as "lat,lon".
+        #[arg(long, allow_hyphen_values = true)]
+        from: LatLon,
+        /// Finish, as "lat,lon".
+        #[arg(long, allow_hyphen_values = true)]
+        to: LatLon,
+        /// A point the route must pass, as "lat,lon". Repeat for several, in order.
+        #[arg(long, allow_hyphen_values = true)]
+        via: Vec<LatLon>,
+        /// Track name shown in game. Defaults to the road's name from OSM.
+        #[arg(long)]
+        name: Option<String>,
+        /// Folder and file name (lowercase, digits, underscores). Defaults to one made from the name.
+        #[arg(long)]
+        id: Option<String>,
+        #[arg(long, default_value = "")]
+        country: String,
+        #[arg(long, default_value = "")]
+        city: String,
+        /// Ground modelled either side of the road, in metres.
+        #[arg(long, default_value_t = 250.0)]
+        reach: f64,
+        /// Where the track folder is written (inside it, a folder named after the id).
+        #[arg(long, default_value = "tracks")]
+        out: PathBuf,
+        /// Also copy the track into Assetto Corsa's content/tracks.
+        #[arg(long)]
+        install: bool,
+        /// Assetto Corsa's install folder, if it isn't found automatically.
+        #[arg(long)]
+        ac_dir: Option<PathBuf>,
+        /// Download cache. Defaults to the user cache folder.
+        #[arg(long)]
+        cache: Option<PathBuf>,
+    },
+    /// Copy a generated track folder into Assetto Corsa.
+    Install {
+        track: PathBuf,
+        #[arg(long)]
+        ac_dir: Option<PathBuf>,
+    },
+    /// List a KN5 file's textures, materials and nodes.
+    Inspect { kn5: PathBuf },
+    /// Check a generated track folder.
+    Validate { track: PathBuf },
+}
+
+fn ac_dir(given: Option<PathBuf>) -> Result<PathBuf> {
+    given.or_else(gt_ac::install::find_ac).ok_or_else(|| {
+        anyhow::anyhow!("Assetto Corsa wasn't found in any Steam library; pass --ac-dir <its install folder>")
+    })
+}
+
+fn main() -> Result<()> {
+    match Cli::parse().command {
+        Command::Generate {
+            from,
+            to,
+            via,
+            name,
+            id,
+            country,
+            city,
+            reach,
+            out,
+            install,
+            ac_dir: ac,
+            cache,
+        } => {
+            let mut waypoints = vec![from];
+            waypoints.extend(via);
+            waypoints.push(to);
+            let dir = pipeline::generate(&pipeline::Options {
+                waypoints,
+                name,
+                id,
+                country,
+                city,
+                reach,
+                out,
+                cache: cache.unwrap_or_else(gt_geo::http::Client::default_cache_dir),
+            })?;
+            if install {
+                let dest = gt_ac::install::install(&dir, &ac_dir(ac)?)?;
+                println!("installed in {}", dest.display());
+            }
+        }
+        Command::Install { track, ac_dir: ac } => {
+            let dest = gt_ac::install::install(&track, &ac_dir(ac)?)?;
+            println!("installed in {}", dest.display());
+        }
+        Command::Inspect { kn5 } => {
+            let k = gt_ac::kn5::read(&std::fs::read(&kn5)?)?;
+            println!("KN5 version {}", k.version);
+            for (name, len) in &k.textures {
+                println!("texture  {name} ({len} bytes)");
+            }
+            for (name, shader, maps) in &k.materials {
+                println!("material {name} [{shader}] {}", maps.join(", "));
+            }
+            for n in &k.nodes {
+                let kind = if n.class == 1 {
+                    "dummy".to_string()
+                } else {
+                    format!("mesh {}v {}t", n.positions.len(), n.indices.len() / 3)
+                };
+                let hidden = if n.class == 2 && !n.renderable { " (hidden)" } else { "" };
+                println!("{}{} {kind}{hidden}", "  ".repeat(n.depth), n.name);
+            }
+        }
+        Command::Validate { track } => {
+            let id = track
+                .file_name()
+                .and_then(|s| s.to_str())
+                .unwrap_or_default()
+                .to_string();
+            let problems = gt_ac::track::validate(&track, &id)?;
+            if problems.is_empty() {
+                println!("ok");
+            } else {
+                for p in &problems {
+                    println!("problem: {p}");
+                }
+                std::process::exit(1);
+            }
+        }
+    }
+    Ok(())
+}
