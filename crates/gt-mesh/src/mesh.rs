@@ -14,6 +14,8 @@ pub enum Kind {
     Terrain,
     /// An invisible solid barrier.
     Wall,
+    /// Trees: visual only, alpha-tested sprites.
+    Tree,
 }
 
 #[derive(Debug, Clone)]
@@ -33,6 +35,8 @@ pub struct Mesh {
     /// An image of its own (an orthophoto draped on a terrain tile), as an index into the track's
     /// images, with the UVs mapping it; `None` uses the kind's own tiled texture.
     pub image: Option<usize>,
+    /// Beyond this distance from the camera the mesh isn't drawn; `None` always draws it.
+    pub view_distance: Option<f32>,
 }
 
 impl Mesh {
@@ -48,6 +52,7 @@ impl Mesh {
             renderable: true,
             cast_shadows: true,
             image: None,
+            view_distance: None,
         }
     }
 

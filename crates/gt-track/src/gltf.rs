@@ -19,6 +19,7 @@ fn kind_name(k: Kind) -> &'static str {
         Kind::Verge => "verge",
         Kind::Terrain => "terrain",
         Kind::Wall => "wall",
+        Kind::Tree => "tree",
     }
 }
 
@@ -45,6 +46,8 @@ fn material_of(m: &Mesh) -> usize {
 }
 
 struct Bin {
+    /// The material of tree sprites (after the per-kind and per-image ones).
+    tree_material: usize,
     data: Vec<u8>,
     views: Vec<Value>,
     accessors: Vec<Value>,
@@ -101,6 +104,7 @@ impl Bin {
         // Meshes with their own image use that image's material, after the per-kind ones.
         let material = match m.image {
             Some(i) => KINDS.len() + i,
+            None if m.kind == Kind::Tree => self.tree_material,
             None => material_of(m),
         };
         json!({
@@ -129,6 +133,7 @@ fn png_bytes(img: &gt_mesh::Image) -> Vec<u8> {
 /// The whole track as a `.glb`.
 pub fn glb(track: &Track) -> Vec<u8> {
     let mut bin = Bin {
+        tree_material: KINDS.len() + track.images.len(),
         data: Vec::new(),
         views: Vec::new(),
         accessors: Vec::new(),
@@ -164,6 +169,25 @@ pub fn glb(track: &Track) -> Vec<u8> {
         materials.push(json!({
             "name": format!("image_{i:03}"),
             "pbrMetallicRoughness": {"baseColorTexture": {"index": i}, "metallicFactor": 0.0, "roughnessFactor": 1.0},
+        }));
+    }
+    // Trees: the pine sprite, cut out where it's transparent and seen from both sides.
+    if track.meshes.iter().any(|m| m.kind == Kind::Tree) {
+        while !bin.data.len().is_multiple_of(4) {
+            bin.data.push(0);
+        }
+        let png = png_bytes(&crate::sprites::pine());
+        bin.views
+            .push(json!({"buffer": 0, "byteOffset": bin.data.len(), "byteLength": png.len()}));
+        bin.data.extend_from_slice(&png);
+        images.push(json!({"bufferView": bin.views.len() - 1, "mimeType": "image/png"}));
+        textures.push(json!({"source": images.len() - 1}));
+        materials.push(json!({
+            "name": "tree",
+            "alphaMode": "MASK",
+            "alphaCutoff": 0.5,
+            "doubleSided": true,
+            "pbrMetallicRoughness": {"baseColorTexture": {"index": textures.len() - 1}, "metallicFactor": 0.0, "roughnessFactor": 1.0},
         }));
     }
     while !bin.data.len().is_multiple_of(4) {

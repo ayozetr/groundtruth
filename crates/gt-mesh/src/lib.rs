@@ -11,6 +11,7 @@ pub mod profile;
 pub mod road;
 pub mod surface;
 pub mod terrain;
+pub mod trees;
 
 pub use image::Image;
 pub use mesh::{Kind, Mesh};

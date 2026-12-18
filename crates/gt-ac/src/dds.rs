@@ -4,7 +4,9 @@
 //! DXT1 is eight times smaller than BGRA, which matters once every terrain tile carries its own
 //! orthophoto. The encoder is a simple one: each block's endpoints are the corners of its colour
 //! bounding box along the block's main diagonal (picked from the channels' covariance signs), inset
-//! a little, and each pixel takes the nearest of the four palette colours.
+//! a little, and each pixel takes the nearest of the four palette colours. A block with any
+//! transparent pixel (alpha under 128) uses DXT1's three-colour mode, whose fourth index is
+//! transparent: 1-bit alpha, enough for alpha-tested sprites.
 
 pub use gt_mesh::Image;
 
@@ -83,7 +85,7 @@ pub fn encode_bgra(img: &Image) -> Vec<u8> {
     out
 }
 
-/// DXT1 (BC1), opaque.
+/// DXT1 (BC1), with 1-bit alpha where the image has transparent pixels.
 pub fn encode_dxt1(img: &Image) -> Vec<u8> {
     let levels = img.mips();
     let blocks = |w: u32, h: u32| w.div_ceil(4).max(1) * h.div_ceil(4).max(1);
@@ -102,13 +104,12 @@ pub fn encode_dxt1(img: &Image) -> Vec<u8> {
     for l in &levels {
         for by in (0..l.height).step_by(4) {
             for bx in (0..l.width).step_by(4) {
-                let mut block = [[0u8; 3]; 16];
+                let mut block = [[0u8; 4]; 16];
                 for (k, px) in block.iter_mut().enumerate() {
                     // Blocks past the edge of a small mip repeat its last row and column.
                     let x = (bx + (k as u32 % 4)).min(l.width - 1);
                     let y = (by + (k as u32 / 4)).min(l.height - 1);
-                    let p = l.get(x, y);
-                    *px = [p[0], p[1], p[2]];
+                    *px = l.get(x, y);
                 }
                 out.extend_from_slice(&bc1_block(&block));
             }
@@ -133,8 +134,12 @@ fn from565(v: u16) -> [f32; 3] {
     ]
 }
 
-fn bc1_block(px: &[[u8; 3]; 16]) -> [u8; 8] {
-    let f: Vec<[f32; 3]> = px.iter().map(|p| p.map(f32::from)).collect();
+fn bc1_block(px: &[[u8; 4]; 16]) -> [u8; 8] {
+    let transparent: Vec<bool> = px.iter().map(|p| p[3] < 128).collect();
+    if transparent.iter().any(|&t| t) {
+        return bc1_block_alpha(px, &transparent);
+    }
+    let f: Vec<[f32; 3]> = px.iter().map(|p| [p[0], p[1], p[2]].map(f32::from)).collect();
     let mean = (0..3)
         .map(|c| f.iter().map(|p| p[c]).sum::<f32>() / 16.0)
         .collect::<Vec<_>>();
@@ -182,6 +187,51 @@ fn bc1_block(px: &[[u8; 3]; 16]) -> [u8; 8] {
         }
     }
     let mut out = [0u8; 8];
+    out[0..2].copy_from_slice(&c0.to_le_bytes());
+    out[2..4].copy_from_slice(&c1.to_le_bytes());
+    out[4..8].copy_from_slice(&indices.to_le_bytes());
+    out
+}
+
+/// Three-colour mode (c0 <= c1): c0, c1, their mean, and index 3 transparent.
+fn bc1_block_alpha(px: &[[u8; 4]; 16], transparent: &[bool]) -> [u8; 8] {
+    let opaque: Vec<[f32; 3]> = px
+        .iter()
+        .zip(transparent)
+        .filter(|(_, t)| !**t)
+        .map(|(p, _)| [p[0], p[1], p[2]].map(f32::from))
+        .collect();
+    let mut out = [0u8; 8];
+    if opaque.is_empty() {
+        out[4..8].copy_from_slice(&u32::MAX.to_le_bytes());
+        return out;
+    }
+    let (mut lo, mut hi) = ([f32::MAX; 3], [f32::MIN; 3]);
+    for p in &opaque {
+        for c in 0..3 {
+            lo[c] = lo[c].min(p[c]);
+            hi[c] = hi[c].max(p[c]);
+        }
+    }
+    let (mut c0, mut c1) = (to565(lo), to565(hi));
+    if c0 > c1 {
+        std::mem::swap(&mut c0, &mut c1);
+    }
+    let (e0, e1) = (from565(c0), from565(c1));
+    let palette = [e0, e1, [0, 1, 2].map(|k| (e0[k] + e1[k]) / 2.0)];
+    let mut indices = 0u32;
+    for (k, p) in px.iter().enumerate() {
+        let index = if transparent[k] {
+            3
+        } else {
+            let p = [p[0], p[1], p[2]].map(f32::from);
+            let d = |q: &[f32; 3]| (0..3).map(|c| (q[c] - p[c]).powi(2)).sum::<f32>();
+            (0..3)
+                .min_by(|&a, &b| d(&palette[a]).total_cmp(&d(&palette[b])))
+                .expect("three entries") as u32
+        };
+        indices |= index << (2 * k);
+    }
     out[0..2].copy_from_slice(&c0.to_le_bytes());
     out[2..4].copy_from_slice(&c1.to_le_bytes());
     out[4..8].copy_from_slice(&indices.to_le_bytes());
@@ -254,6 +304,27 @@ mod tests {
             .sum::<f64>()
             / img.rgba.len() as f64;
         assert!(err < 4.0, "mean error {err}");
+    }
+
+    #[test]
+    fn transparent_pixels_survive() {
+        let mut img = Image::new(8, 8);
+        for y in 0..8 {
+            for x in 0..8 {
+                let a = if x < 4 { 0 } else { 255 };
+                img.put(x, y, [40, 120, 30, a]);
+            }
+        }
+        let dds = encode_dxt1(&img);
+        // First block (x 0-3) all transparent: c0 <= c1 and every index 3.
+        let c0 = u16::from_le_bytes([dds[128], dds[129]]);
+        let c1 = u16::from_le_bytes([dds[130], dds[131]]);
+        assert!(c0 <= c1);
+        assert_eq!(u32::from_le_bytes(dds[132..136].try_into().unwrap()), u32::MAX);
+        // Second block opaque, close to the colour.
+        let back = decode_dxt1(&dds, 8, 8);
+        let p = back.get(6, 3);
+        assert!((p[1] as i32 - 120).abs() <= 4, "{p:?}");
     }
 
     #[test]

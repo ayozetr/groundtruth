@@ -3,6 +3,7 @@
 use anyhow::{Context, Result};
 use gt_geo::dem::{COPERNICUS_ATTRIBUTION, Dem};
 use gt_geo::http::Client;
+use gt_geo::landcover::{TREE_COVER, WORLDCOVER_ATTRIBUTION, WorldCover};
 use gt_geo::mdt::{self, Elevation, MDT05_ATTRIBUTION, Mdt05};
 use gt_geo::ortho::{self, PNOA_ATTRIBUTION};
 use gt_geo::osm::{self, BBox, Way};
@@ -27,7 +28,15 @@ pub struct Options {
     pub ortho: OrthoSource,
     /// Metres per orthophoto pixel.
     pub ortho_res: f64,
+    pub trees: bool,
+    pub tree_spacing: f64,
+    pub tree_reach: f64,
 }
+
+/// Trees are drawn out to this distance from the camera.
+const TREE_VIEW_M: f32 = 1200.0;
+/// Canopy height when it can't be measured (outside Spain, or a sample that makes no sense).
+const DEFAULT_CANOPY_M: f64 = 12.0;
 
 /// Whether terrain tiles get an orthophoto.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
@@ -359,6 +368,50 @@ pub fn generate(o: &Options) -> Result<Option<PathBuf>> {
     );
     meshes.extend(ground);
 
+    let mut tree_count = 0;
+    if o.trees {
+        println!("trees: reading ESA WorldCover");
+        let mut wc = WorldCover::new(&client);
+        let mut failure = None;
+        let idx = terrain::StationIndex::new(&p);
+        let spec = gt_mesh::trees::Spec {
+            spacing: o.tree_spacing,
+            reach: o.tree_reach.min(o.reach - 10.0),
+            clearance: 1.5,
+        };
+        let trees = gt_mesh::trees::place(
+            &p,
+            spec,
+            |e, n| match wc.class(frame.to_latlon(e, n)) {
+                Ok(c) => c == Some(TREE_COVER),
+                Err(err) => {
+                    failure.get_or_insert(err);
+                    false
+                }
+            },
+            |e, n| {
+                // In Spain the canopy is the surface model (Copernicus) minus the terrain (MDT05).
+                let ll = frame.to_latlon(e, n);
+                elevation
+                    .mdt05
+                    .as_ref()
+                    .and_then(|m| m.sample(ll))
+                    .map(|ground| elevation.copernicus.sample(ll) - ground)
+                    .filter(|h| (4.0..40.0).contains(h))
+                    .map(|h| h.clamp(6.0, 30.0))
+                    .unwrap_or(DEFAULT_CANOPY_M)
+            },
+            |e, n| terrain::ground_height(&p, &idx, e, n, height(e, n)),
+        );
+        if let Some(err) = failure {
+            return Err(err.context("reading WorldCover"));
+        }
+        tree_count = trees.len();
+        let tree_meshes = gt_mesh::trees::tree_meshes(&trees, h_ref, TREE_VIEW_M);
+        println!("trees: {tree_count} in {} meshes", tree_meshes.len());
+        meshes.extend(tree_meshes);
+    }
+
     let name = o
         .name
         .clone()
@@ -385,6 +438,7 @@ pub fn generate(o: &Options) -> Result<Option<PathBuf>> {
         [
             (elevation.mdt05.is_some(), MDT05_ATTRIBUTION),
             (!images.is_empty(), PNOA_ATTRIBUTION),
+            (tree_count > 0, WORLDCOVER_ATTRIBUTION),
         ]
         .iter()
         .filter(|(used, _)| *used)

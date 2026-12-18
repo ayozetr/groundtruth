@@ -68,6 +68,15 @@ enum Command {
         /// Orthophoto resolution, metres per pixel (PNOA has 0.25 m; finer makes bigger tracks).
         #[arg(long, default_value_t = 0.5)]
         ortho_res: f64,
+        /// Trees where ESA WorldCover maps forest: auto (yes), none.
+        #[arg(long, value_enum, default_value = "auto")]
+        trees: Trees,
+        /// Mean distance between trees in a forest, metres.
+        #[arg(long, default_value_t = 7.0)]
+        tree_spacing: f64,
+        /// Trees stand up to this far from the road, metres.
+        #[arg(long, default_value_t = 120.0)]
+        tree_reach: f64,
     },
     /// Copy a generated track folder into Assetto Corsa.
     Install {
@@ -79,6 +88,12 @@ enum Command {
     Inspect { kn5: PathBuf },
     /// Check a generated track folder.
     Validate { track: PathBuf },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
+enum Trees {
+    Auto,
+    None,
 }
 
 fn ac_dir(given: Option<PathBuf>) -> Result<PathBuf> {
@@ -106,6 +121,9 @@ fn main() -> Result<()> {
             elevation,
             ortho,
             ortho_res,
+            trees,
+            tree_spacing,
+            tree_reach,
         } => {
             let mut waypoints = vec![from];
             waypoints.extend(via);
@@ -123,6 +141,9 @@ fn main() -> Result<()> {
                 elevation,
                 ortho,
                 ortho_res,
+                trees: trees == Trees::Auto,
+                tree_spacing,
+                tree_reach,
             })?;
             if install {
                 let dir = dir.ok_or_else(|| anyhow::anyhow!("--install needs the ac format"))?;

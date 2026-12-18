@@ -35,6 +35,8 @@ pub struct Material {
     pub properties: Vec<(String, f32)>,
     /// (sampler, texture name), e.g. ("txDiffuse", "asphalt.dds").
     pub textures: Vec<(String, String)>,
+    /// Pixels whose alpha is under `ksAlphaRef` are discarded (sprites).
+    pub alpha_tested: bool,
 }
 
 impl Material {
@@ -52,7 +54,22 @@ impl Material {
                 ("ksAlphaRef".into(), 0.0),
             ],
             textures: vec![("txDiffuse".into(), texture.into())],
+            alpha_tested: false,
         }
+    }
+
+    /// AC's tree shader (`ksTree`, alpha-tested, same properties as `ksPerPixel` per the SDK's
+    /// shader pages) with one sprite texture.
+    pub fn tree(name: &str, texture: &str) -> Self {
+        let mut m = Self::per_pixel(name, texture, 0.4, 0.5, 0.0, 1.0);
+        m.shader = "ksTree".into();
+        m.alpha_tested = true;
+        for (k, v) in &mut m.properties {
+            if k == "ksAlphaRef" {
+                *v = 0.5;
+            }
+        }
+        m
     }
 }
 
@@ -101,6 +118,8 @@ pub struct Kn5Mesh {
     pub triangles: Vec<[u32; 3]>,
     pub renderable: bool,
     pub cast_shadows: bool,
+    /// lodOut: not drawn beyond this distance; 0 always draws it.
+    pub lod_out: f32,
 }
 
 impl Kn5Mesh {
@@ -115,6 +134,7 @@ impl Kn5Mesh {
             triangles: m.triangles.clone(),
             renderable: m.renderable,
             cast_shadows: m.cast_shadows,
+            lod_out: m.view_distance.unwrap_or(0.0),
         }
     }
 }
@@ -247,7 +267,7 @@ impl Kn5 {
             w.str(&mat.name);
             w.str(&mat.shader);
             w.u8(0); // blend: opaque
-            w.u8(0); // alpha tested
+            w.u8(mat.alpha_tested as u8);
             w.i32(0); // depth mode
             w.i32(mat.properties.len() as i32);
             for (name, v) in &mat.properties {
@@ -334,7 +354,7 @@ impl Kn5 {
             }
             w.u32(material as u32);
             w.u32(0); // layer
-            w.f32s(&[0.0, 0.0]); // lodIn, lodOut: always drawn
+            w.f32s(&[0.0, m.lod_out]); // lodIn, lodOut (0: always drawn)
             w.f32s(&[centre.x, centre.y, centre.z, radius]);
             w.u8(m.renderable as u8);
         }

@@ -6,6 +6,7 @@ pub mod ai;
 pub mod gltf;
 pub mod json;
 pub mod layout;
+pub mod sprites;
 
 use gt_mesh::{Image, Mesh, Profile};
 

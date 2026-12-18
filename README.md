@@ -22,13 +22,16 @@ attribution each one carries.
 - Grass verges, and the ground out to 250 m either side shaped from the DEM, with cuttings and
   embankments where the road meets it. In Spain the ground carries the real aerial photo (PNOA,
   0.5 m per pixel by default); elsewhere a generic ground texture.
+- Trees where ESA WorldCover maps forest, out to 120 m from the road: crossed sprites of a pine
+  drawn by our own code, as tall as the canopy measured in Spain (surface model minus terrain
+  model), 12 m elsewhere; visual only, culled beyond 1.2 km.
 - Textures in DXT1.
 - A start grid (up to 5 cars), timing gates, a hot-lap start, invisible walls at both ends.
 - An AI line along the centreline with a speed profile, and pace hints that stop the AI after the
   finish.
 - `map.png`, the UI images and `ui_track.json` for the game and Content Manager.
 
-Not yet: trees, buildings, signs, junctions with side roads, a racing line, cameras, a GUI.
+Not yet: buildings, signs, barriers, junctions with side roads, a racing line, cameras, a GUI.
 
 The track is built once in a game-neutral form and each game has its own exporter. Assetto Corsa is
 the first; Assetto Corsa Rally and AC EVO are planned.
@@ -87,6 +90,9 @@ Options for `generate`:
 | `--elevation` | `auto` | `auto` (IGN MDT05 when the route is in Spain, else Copernicus), `copernicus`, `mdt05` |
 | `--ortho` | `auto` | `auto` (PNOA orthophoto when the route is in Spain), `none` |
 | `--ortho-res` | 0.5 | Orthophoto metres per pixel (finer makes bigger tracks) |
+| `--trees` | `auto` | `auto` (trees where WorldCover maps forest), `none` |
+| `--tree-spacing` | 7 | Mean metres between trees in a forest |
+| `--tree-reach` | 120 | Trees stand up to this far from the road |
 | `--reach` | 250 | Metres of terrain either side of the road |
 | `--out` | `tracks` | Where track folders are written |
 | `--ac-dir` | found automatically | Assetto Corsa's install folder |
@@ -99,8 +105,8 @@ backoff.
 
 | Crate | |
 |---|---|
-| `crates/gt-geo` | Local metric frame, OSM via Overpass, routing, elevation (Copernicus, IGN MDT05), PNOA orthophotos, HTTP cache |
-| `crates/gt-mesh` | Centreline profile, road and verges, terrain, end walls (game-neutral: east-north-up metres) |
+| `crates/gt-geo` | Local metric frame, OSM via Overpass, routing, elevation (Copernicus, IGN MDT05), PNOA orthophotos, ESA WorldCover land cover, a range-request COG reader, HTTP cache |
+| `crates/gt-mesh` | Centreline profile, surfaces, road and verges, terrain, trees, end walls (game-neutral: east-north-up metres) |
 | `crates/gt-track` | The neutral track: layout (grid, gates), AI path with speeds, metadata; glTF and JSON export |
 | `crates/gt-ac` | Assetto Corsa exporter: KN5, DDS, `fast_lane.ai`, ini and UI files, validation, install |
 | `crates/gt-cli` | The `groundtruth` command |
