@@ -110,7 +110,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                             .desired_width(360.0),
                     );
                     if theme::secondary(ui, t("Instalar ahí", "Install there")).clicked() {
-                        let ac = PathBuf::from(app.ac_typed.trim());
+                        let ac = PathBuf::from(app.ac_typed.trim().trim_matches('"'));
                         let (message, ok) = install(folder, Some(ac.clone()));
                         if ok {
                             app.remember_ac(ac);

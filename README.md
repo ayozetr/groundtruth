@@ -192,7 +192,8 @@ cargo test --workspace
 ```
 
 GitHub Actions runs `cargo fmt --check`, `cargo clippy -D warnings` and the tests on Linux and
-Windows for every push to `main` and every pull request (`.github/workflows/ci.yml`). Dependabot proposes
+Windows for every push to `main` and every pull request, and opens the app in a real window on
+both (`GROUNDTRUTH_SMOKE=1` makes it show the home screen and the editor, then close itself) (`.github/workflows/ci.yml`). Dependabot proposes
 dependency and action updates weekly (`.github/dependabot.yml`).
 
 Set `GT_TEST_DEM` to a Copernicus tile (`Copernicus_DSM_COG_10_N28_00_W017_00_DEM.tif`) to also
@@ -200,6 +201,10 @@ check real DEM reading against Teide's summit, `GT_TEST_MDT` to a saved MDT05 an
 Lat(28.41,28.42) Long(-16.40,-16.39) to check MDT05 reading, `GT_TEST_PNOA` to a saved
 512 x 512 PNOA JPEG to check its decoding, `GT_TEST_EVO_SDK` to EVO's `sdk.kspkg` and
 `GT_TEST_EVO_EDITOR` to `AssettoCorsaEVOEditor.exe` to check package and schema reading.
+
+The app's own tests (`crates/gt-app/src/ui_tests.rs`) drive it headless with `egui_kittest`, as a
+user would: opening, the editor and its legend, opening and deleting a saved stage, the result's
+install buttons, cancelling a build, undo. They need no network and keep to a folder of their own.
 
 ## Documentation
 

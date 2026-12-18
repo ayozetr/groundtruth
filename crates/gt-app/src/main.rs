@@ -15,6 +15,8 @@ mod result;
 mod search;
 mod text;
 mod theme;
+#[cfg(test)]
+mod ui_tests;
 
 fn main() -> eframe::Result {
     text::init();

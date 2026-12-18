@@ -14,7 +14,7 @@ use gt_geo::route;
 use gt_geo::{LatLon, LocalFrame};
 use gt_mesh::{Image, Kind, Mesh, Profile, Surface, road, terrain};
 use gt_track::{Meta, Track};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
@@ -344,6 +344,13 @@ pub fn valid_id(id: &str) -> bool {
         && id
             .bytes()
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+        && !windows_device(id)
+}
+
+/// Names Windows keeps for devices: a folder or file called so can't be made (or opens the device).
+fn windows_device(id: &str) -> bool {
+    matches!(id, "con" | "prn" | "aux" | "nul")
+        || ((id.starts_with("com") || id.starts_with("lpt")) && id.len() == 4 && id.as_bytes()[3].is_ascii_digit())
 }
 
 pub fn slug(name: &str) -> String {
@@ -828,9 +835,13 @@ pub fn build(o: &Options, plan: Plan, progress: &mut dyn FnMut(Event)) -> Result
     let dir = o.out.join(&id);
     if dir.join(gt_ac::install::MARKER).exists() && !dir.is_symlink() {
         // Only ever a folder directly inside the output folder.
-        let parent = dir.canonicalize()?.parent().map(Path::to_path_buf);
+        // Canonical paths where the drive allows (some virtual drives refuse); else as given.
+        let inside = match (dir.canonicalize(), o.out.canonicalize()) {
+            (Ok(d), Ok(out)) => d.parent() == Some(out.as_path()),
+            _ => dir.parent() == Some(o.out.as_path()),
+        };
         anyhow::ensure!(
-            parent.as_deref() == Some(o.out.canonicalize()?.as_path()),
+            inside,
             "{} is not inside {}; not clearing it",
             dir.display(),
             o.out.display()
@@ -1004,6 +1015,11 @@ mod tests {
             assert!(!valid_id(bad), "{bad:?}");
         }
         assert!(valid_id("gt_cuesta_las_tablas_2"));
+        // Windows' device names can't be folders.
+        for dev in ["con", "nul", "aux", "prn", "com1", "lpt9"] {
+            assert!(!valid_id(dev), "{dev}");
+        }
+        assert!(valid_id("console") && valid_id("com") && valid_id("com10"));
         // Every slug is a valid id, however long the name.
         assert!(valid_id(&slug(&"Carretera muy larga ".repeat(20))));
     }

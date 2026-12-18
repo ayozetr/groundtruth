@@ -166,9 +166,17 @@ pub fn now() -> u64 {
         .unwrap_or(0)
 }
 
+/// The tests' own data folder, so they never touch the user's stages.
+#[cfg(test)]
+pub static TEST_DATA_DIR: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+
 /// Where the app keeps its things: `$XDG_DATA_HOME/groundtruth`, `%APPDATA%\groundtruth` or
 /// `~/.local/share/groundtruth`.
 pub fn data_dir() -> PathBuf {
+    #[cfg(test)]
+    if let Some(d) = TEST_DATA_DIR.get() {
+        return d.clone();
+    }
     for var in ["XDG_DATA_HOME", "APPDATA"] {
         if let Some(d) = std::env::var_os(var).filter(|v| !v.is_empty()) {
             return PathBuf::from(d).join("groundtruth");
@@ -180,7 +188,18 @@ pub fn data_dir() -> PathBuf {
     home.join(".local").join("share").join("groundtruth")
 }
 
+/// Built tracks: big, so on Windows in the local profile, not the roaming one with the stages.
 pub fn tracks_dir() -> PathBuf {
+    #[cfg(test)]
+    if TEST_DATA_DIR.get().is_some() {
+        return data_dir().join("tracks");
+    }
+    if cfg!(windows)
+        && std::env::var_os("XDG_DATA_HOME").is_none()
+        && let Some(local) = std::env::var_os("LOCALAPPDATA").filter(|v| !v.is_empty())
+    {
+        return PathBuf::from(local).join("groundtruth").join("tracks");
+    }
     data_dir().join("tracks")
 }
 

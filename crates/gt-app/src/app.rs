@@ -29,6 +29,23 @@ pub enum SideTab {
     Roadbook,
 }
 
+/// What the app finds of the machine at start: the maps' tile downloads, Assetto Corsa, EVO.
+pub struct Env {
+    pub tiles: bool,
+    pub ac: Option<PathBuf>,
+    pub evo: Option<Arc<gt_evo::game::Game>>,
+}
+
+impl Env {
+    pub fn system() -> Self {
+        Env {
+            tiles: true,
+            ac: gt_ac::install::find_ac(),
+            evo: gt_evo::game::Game::find().map(Arc::new),
+        }
+    }
+}
+
 pub struct App {
     pub screen: Screen,
     pub library: Vec<Stage>,
@@ -74,15 +91,28 @@ pub struct App {
     pub search: crate::search::Search,
     /// The points before each change, newest last, for undo.
     pub history: Vec<Vec<[f64; 2]>>,
+    /// A start-up check (`GROUNDTRUTH_SMOKE=1`): frames drawn so far; the app shows the editor,
+    /// then closes itself and says so.
+    pub smoke: Option<u32>,
 }
 
 impl App {
     pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
-        crate::theme::install(&cc.egui_ctx);
+        Self::with(&cc.egui_ctx, Env::system())
+    }
+
+    /// The app on `ctx` with what it found of the machine in `env`.
+    pub fn with(ctx: &egui::Context, env: Env) -> Self {
+        crate::theme::install(ctx);
         let (tx, rx) = channel();
-        let (ign, topo) = crate::basemap::layers(&cc.egui_ctx);
+        let (ign, topo) = if env.tiles {
+            let (ign, topo) = crate::basemap::layers(ctx);
+            (Some(ign), Some(topo))
+        } else {
+            (None, None)
+        };
         let prefs = library::load_prefs();
-        let ac = gt_ac::install::find_ac().or_else(|| prefs.ac_folder.clone());
+        let ac = env.ac.or_else(|| prefs.ac_folder.clone());
         App {
             screen: Screen::Home,
             library: library::load_all(),
@@ -98,8 +128,8 @@ impl App {
             marker_pos: Vec::new(),
             fit_map: false,
             map: MapMemory::default(),
-            ign: Some(ign),
-            topo: Some(topo),
+            ign,
+            topo,
             basemap: Basemap::OpenTopo,
             tx,
             rx,
@@ -111,11 +141,12 @@ impl App {
             install_message: None,
             ac,
             ac_typed: String::new(),
-            evo: gt_evo::game::Game::find().map(Arc::new),
+            evo: env.evo,
             prefs,
             confirm_delete: None,
             search: Default::default(),
             history: Vec::new(),
+            smoke: std::env::var_os("GROUNDTRUTH_SMOKE").map(|_| 0),
         }
     }
 
@@ -339,6 +370,25 @@ fn grid_spots(events: &[Event]) -> usize {
 
 impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        self.draw(ui);
+    }
+}
+
+impl App {
+    /// One frame: answers from the threads, then the screen.
+    pub fn draw(&mut self, ui: &mut egui::Ui) {
+        if let Some(n) = self.smoke.as_mut() {
+            *n += 1;
+            match *n {
+                5 => self.open(Stage::new(), ui.ctx()),
+                10 => {
+                    println!("smoke ok: drew the home screen and the editor");
+                    ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
+                }
+                _ => {}
+            }
+            ui.ctx().request_repaint();
+        }
         self.receive();
         self.search.receive();
         match self.screen {

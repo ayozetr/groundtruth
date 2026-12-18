@@ -147,10 +147,30 @@ pub fn install(track: &Path, ac: &Path) -> Result<PathBuf> {
         let _ = std::fs::remove_dir_all(&staging);
         return Err(e);
     }
-    if dest.exists() {
-        std::fs::remove_dir_all(&dest)?;
+    // Swap by renaming, which fails without touching anything while a file inside is in use
+    // (Windows): the old track moves aside, the new one in, and the old one goes only after.
+    let old = tracks.join(format!(".{}.old", id.to_string_lossy()));
+    if old.exists() {
+        std::fs::remove_dir_all(&old)?;
     }
-    std::fs::rename(&staging, &dest)?;
+    let in_use = || format!("replacing {} (is Assetto Corsa running?)", dest.display());
+    if dest.exists()
+        && let Err(e) = std::fs::rename(&dest, &old)
+    {
+        let _ = std::fs::remove_dir_all(&staging);
+        return Err(e).with_context(in_use);
+    }
+    if let Err(e) = std::fs::rename(&staging, &dest) {
+        if old.exists() {
+            let _ = std::fs::rename(&old, &dest);
+        }
+        let _ = std::fs::remove_dir_all(&staging);
+        return Err(e).with_context(in_use);
+    }
+    if old.exists() {
+        // The new track is in; a leftover would only take space.
+        let _ = std::fs::remove_dir_all(&old);
+    }
     Ok(dest)
 }
 
@@ -194,6 +214,12 @@ mod tests {
             "v2"
         );
         assert!(!dest.join("stale.txt").exists());
+        // Nothing left beside it: no staging copy, no old track.
+        let names: Vec<_> = std::fs::read_dir(ac.join("content").join("tracks"))
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(names, ["gt_x"]);
         // Someone else's folder of the same name is never touched.
         std::fs::remove_file(dest.join(MARKER)).unwrap();
         assert!(install(&track, &ac).is_err());

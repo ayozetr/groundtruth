@@ -30,3 +30,41 @@ jobs:
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       # Tests that need the network are #[ignore]d; the rest run offline.
       - run: cargo test --workspace --locked
+
+  app-starts:
+    name: the app opens (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@1.95
+      - uses: Swatinem/rust-cache@v2
+      - name: A virtual display with software rendering
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y xvfb libxkbcommon-x11-0 libgl1-mesa-dri mesa-vulkan-drivers
+      - run: cargo build -p groundtruth-app --locked
+      # GROUNDTRUTH_SMOKE makes the app draw its home screen and the editor in a real window,
+      # then close itself and say so; anything short of that fails the step.
+      - name: Open the app (Linux)
+        if: runner.os == 'Linux'
+        timeout-minutes: 3
+        env:
+          GROUNDTRUTH_SMOKE: "1"
+          XDG_DATA_HOME: ${{ runner.temp }}/gt-data
+        run: |
+          xvfb-run -a target/debug/groundtruth-app | tee smoke.txt
+          grep -q "smoke ok" smoke.txt
+      - name: Open the app (Windows)
+        if: runner.os == 'Windows'
+        timeout-minutes: 3
+        shell: pwsh
+        env:
+          GROUNDTRUTH_SMOKE: "1"
+          APPDATA: ${{ runner.temp }}\gt-data
+          LOCALAPPDATA: ${{ runner.temp }}\gt-local
+        run: |
+          target\debug\groundtruth-app.exe | Tee-Object -FilePath smoke.txt
+          if (-not (Select-String -Quiet -Path smoke.txt -Pattern "smoke ok")) { exit 1 }

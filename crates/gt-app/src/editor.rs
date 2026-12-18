@@ -608,7 +608,7 @@ fn legend(app: &mut App, ui: &mut egui::Ui) {
                 let app_has_evo = app.evo.is_some();
                 let s = &mut app.stage.settings;
                 swatch_row(ui, theme::ROAD, |ui| {
-                    egui::ComboBox::from_id_salt("ways")
+                    let combo = egui::ComboBox::from_id_salt("ways")
                         .selected_text(ways_text(s.ways))
                         .width(210.0)
                         .show_ui(ui, |ui| {
@@ -616,6 +616,10 @@ fn legend(app: &mut App, ui: &mut egui::Ui) {
                                 ui.selectable_value(&mut s.ways, w, ways_text(w));
                             }
                         });
+                    // Its name for screen readers: the choice shows only the current value.
+                    combo.response.widget_info(|| {
+                        egui::WidgetInfo::labeled(egui::Role::ComboBox, true, t("Sentido", "Direction"))
+                    });
                 });
                 swatch_row(ui, theme::INK, |ui| {
                     ui.checkbox(

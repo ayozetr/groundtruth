@@ -225,7 +225,10 @@ impl Writer {
         f.write_all(&table)?;
         f.flush()?;
         drop(f);
-        std::fs::rename(&tmp, out)?;
+        if let Err(e) = std::fs::rename(&tmp, out) {
+            let _ = std::fs::remove_file(&tmp);
+            return Err(e).with_context(|| format!("replacing {} (is the game running?)", out.display()));
+        }
         Ok(())
     }
 }

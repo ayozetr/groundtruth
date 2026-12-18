@@ -68,7 +68,10 @@ fn saved_games() -> Option<PathBuf> {
         r"HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders",
         "{4C5C32FF-BB9D-43b0-B5B4-2D72E54EAAA4}",
     )
-    .map(|v| PathBuf::from(expand_profile(&v, &profile)));
+    .map(|v| PathBuf::from(expand_profile(&v, &profile)))
+    // `reg` answers in the console's code page: a name with accents may come back garbled, and
+    // then doesn't exist. The default is better than a folder made up from it.
+    .filter(|p| p.is_dir());
     Some(known.unwrap_or_else(|| profile.join("Saved Games")))
 }
 
@@ -112,9 +115,22 @@ pub fn install(kspkg: &Path, game: &Game) -> Result<PathBuf> {
     if dest.exists() && !dest_reg.exists() {
         bail!("{} is there already and isn't ours; not replacing it", dest.display());
     }
+    // EVO keeps its packages open while it runs; then nothing can be replaced. Check before
+    // touching anything, so a running game never leaves a half-installed track.
+    for f in [&dest, &game.mods.join(REGISTRY)] {
+        if f.exists() {
+            std::fs::OpenOptions::new()
+                .append(true)
+                .open(f)
+                .with_context(|| format!("{} is in use: close Assetto Corsa EVO first", f.display()))?;
+        }
+    }
     let tmp = game.mods.join(format!(".{}.kspkg.installing", reg.id));
-    std::fs::copy(kspkg, &tmp)?;
-    std::fs::rename(&tmp, &dest)?;
+    let placed = std::fs::copy(kspkg, &tmp).and_then(|_| std::fs::rename(&tmp, &dest));
+    if let Err(e) = placed {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(e).with_context(|| format!("installing {} (is Assetto Corsa EVO running?)", dest.display()));
+    }
     std::fs::copy(&reg_src, &dest_reg)?;
     rebuild_registry(game)?;
     Ok(dest)
@@ -161,6 +177,47 @@ pub fn rebuild_registry(game: &Game) -> Result<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn scratch(name: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("gt-evo-game-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    /// A package of someone else's with the same name is never replaced, and nothing is left
+    /// behind by the refusal.
+    #[test]
+    fn install_leaves_other_packages_alone() {
+        let root = scratch("foreign");
+        let game = Game {
+            dir: root.join("game"),
+            schemas: root.join("x.exe"),
+            mods: root.join("mods"),
+        };
+        std::fs::create_dir_all(&game.mods).unwrap();
+        std::fs::write(game.mods.join("gt_x.kspkg"), b"theirs").unwrap();
+        let built = root.join("built");
+        std::fs::create_dir_all(&built).unwrap();
+        std::fs::write(built.join("gt_x.kspkg"), b"ours").unwrap();
+        let reg = Registration {
+            id: "gt_x".into(),
+            name: "X".into(),
+            nation: "ESP".into(),
+            lat: 0.0,
+            lon: 0.0,
+            layouts: vec![],
+        };
+        std::fs::write(
+            built.join("gt_x.groundtruth.json"),
+            serde_json::to_string(&reg).unwrap(),
+        )
+        .unwrap();
+        assert!(install(&built.join("gt_x.kspkg"), &game).is_err());
+        assert_eq!(std::fs::read(game.mods.join("gt_x.kspkg")).unwrap(), b"theirs");
+        assert_eq!(std::fs::read_dir(&game.mods).unwrap().count(), 1);
+        std::fs::remove_dir_all(&root).unwrap();
+    }
 
     #[test]
     fn the_profile_variable_is_expanded() {
