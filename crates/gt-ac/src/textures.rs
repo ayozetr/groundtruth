@@ -1,0 +1,110 @@
+//! Procedural, tileable textures: our own, so a track carries no third-party image.
+
+use crate::dds::Image;
+
+fn hash(x: u32, y: u32, seed: u32) -> f32 {
+    let mut h = x.wrapping_mul(0x8da6_b343) ^ y.wrapping_mul(0xd816_3841) ^ seed.wrapping_mul(0xcb1a_b31f);
+    h ^= h >> 13;
+    h = h.wrapping_mul(0x5bd1_e995);
+    h ^= h >> 15;
+    (h & 0xffff) as f32 / 65535.0
+}
+
+/// Value noise that wraps every `period` lattice cells, so the texture tiles without a seam.
+fn noise(u: f32, v: f32, period: u32, seed: u32) -> f32 {
+    let (x, y) = (u * period as f32, v * period as f32);
+    let (x0, y0) = (x.floor(), y.floor());
+    let (tx, ty) = (x - x0, y - y0);
+    let (sx, sy) = (tx * tx * (3.0 - 2.0 * tx), ty * ty * (3.0 - 2.0 * ty));
+    let w = |a: f32| (a as i64).rem_euclid(period as i64) as u32;
+    let (xa, xb, ya, yb) = (w(x0), w(x0 + 1.0), w(y0), w(y0 + 1.0));
+    let top = hash(xa, ya, seed) * (1.0 - sx) + hash(xb, ya, seed) * sx;
+    let bottom = hash(xa, yb, seed) * (1.0 - sx) + hash(xb, yb, seed) * sx;
+    top * (1.0 - sy) + bottom * sy
+}
+
+/// Several octaves, 0..1.
+fn fbm(u: f32, v: f32, period: u32, seed: u32) -> f32 {
+    let (mut sum, mut amp, mut total) = (0.0, 1.0, 0.0);
+    for o in 0..5 {
+        sum += noise(u, v, period << o, seed + o) * amp;
+        total += amp;
+        amp *= 0.5;
+    }
+    sum / total
+}
+
+fn shade(base: [f32; 3], k: f32) -> [u8; 4] {
+    let c = base.map(|c| (c * k).clamp(0.0, 255.0) as u8);
+    [c[0], c[1], c[2], 255]
+}
+
+/// Asphalt with white edge lines and a dashed centre line. `u` runs across the carriageway (0 at the
+/// left edge), `v` along it; the image covers `ROAD_REPEAT_M` metres, with a 4 m dash in it.
+pub fn road_marked() -> Image {
+    let (w, h) = (256u32, 1024u32);
+    let mut img = Image::new(w, h);
+    for y in 0..h {
+        for x in 0..w {
+            let (u, v) = ((x as f32 + 0.5) / w as f32, (y as f32 + 0.5) / h as f32);
+            let grain = fbm(u, v * 4.0, 16, 7);
+            let fine = hash(x, y, 11);
+            let k = 0.85 + 0.25 * grain + 0.10 * (fine - 0.5);
+            let mut c = shade([72.0, 72.0, 74.0], k);
+            let edge = (0.025..0.045).contains(&u) || (0.955..0.975).contains(&u);
+            let centre = (0.49..0.51).contains(&u) && v < 4.0 / 12.0;
+            if edge || centre {
+                c = shade([228.0, 228.0, 222.0], 0.92 + 0.08 * grain);
+            }
+            img.put(x, y, c);
+        }
+    }
+    img
+}
+
+/// Short grass for the verges.
+pub fn grass() -> Image {
+    textured(512, [74.0, 104.0, 46.0], 21, 0.35)
+}
+
+/// The wider ground: drier grass and earth.
+pub fn ground() -> Image {
+    textured(512, [98.0, 102.0, 62.0], 31, 0.45)
+}
+
+fn textured(size: u32, base: [f32; 3], seed: u32, contrast: f32) -> Image {
+    let mut img = Image::new(size, size);
+    for y in 0..size {
+        for x in 0..size {
+            let (u, v) = ((x as f32 + 0.5) / size as f32, (y as f32 + 0.5) / size as f32);
+            let n = fbm(u, v, 8, seed);
+            let k = 1.0 + contrast * (n - 0.5) + 0.12 * (hash(x, y, seed + 99) - 0.5);
+            img.put(x, y, shade(base, k));
+        }
+    }
+    img
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn noise_tiles_seamlessly() {
+        for i in 0..20 {
+            let v = i as f32 / 20.0;
+            assert!((noise(0.0, v, 8, 3) - noise(1.0, v, 8, 3)).abs() < 1e-5);
+            assert!((noise(v, 0.0, 8, 3) - noise(v, 1.0, 8, 3)).abs() < 1e-5);
+        }
+    }
+
+    #[test]
+    fn road_has_lines_where_expected() {
+        let img = road_marked();
+        let px = |x: u32, y: u32| img.rgba[((y * img.width + x) * 4) as usize];
+        assert!(px(8, 500) > 180, "left edge line");
+        assert!(px(128, 100) > 180, "centre dash");
+        assert!(px(128, 900) < 140, "gap in the centre line");
+        assert!(px(64, 500) < 140, "plain asphalt");
+    }
+}
