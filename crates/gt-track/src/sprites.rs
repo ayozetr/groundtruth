@@ -10,6 +10,35 @@ fn hash(x: u32, y: u32, seed: u32) -> f32 {
     (h & 0xffff) as f32 / 65535.0
 }
 
+/// A guardrail, 128 x 64: a galvanised W-beam along the top and a post in the middle of each tile,
+/// the rest transparent (alpha 0) for alpha testing. `u` runs along the rail, a tile every 2 m;
+/// `v` from 0.15 m below the road (bottom) to 0.85 m above it (top).
+pub fn guardrail() -> Image {
+    let (w, h) = (128u32, 64u32);
+    let mut img = Image::new(w, h);
+    for y in 0..h {
+        for x in 0..w {
+            let (u, v) = ((x as f32 + 0.5) / w as f32, 1.0 - (y as f32 + 0.5) / h as f32);
+            let grain = 0.92 + 0.08 * hash(x, y, 81);
+            let grey = |c: f32, k: f32| {
+                let g = (c * k * grain).clamp(0.0, 255.0) as u8;
+                [g, g, (g as f32 * 1.02).min(255.0) as u8, 255]
+            };
+            // The beam, 0.55 to 0.85 m up: two ridges and a groove, lit from above.
+            let c = if v > 0.7 {
+                let ridge = ((v - 0.7) / 0.3 * std::f32::consts::TAU).cos();
+                grey(184.0, 0.82 + 0.16 * ridge)
+            } else if (u - 0.5).abs() < 0.04 && v > 0.08 {
+                grey(124.0, 0.9)
+            } else {
+                [0, 0, 0, 0]
+            };
+            img.put(x, y, c);
+        }
+    }
+    img
+}
+
 /// A pine seen from the side, 256 x 512, transparent around it: a short trunk under a tall, ragged
 /// crown, lit from the upper left. Alpha is 0 or 255 (for alpha testing).
 pub fn pine() -> Image {
@@ -53,6 +82,16 @@ pub fn pine() -> Image {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_rail_shows_its_beam_and_posts_and_nothing_else() {
+        let img = guardrail();
+        let alpha = |x: u32, y: u32| img.rgba[((y * img.width + x) * 4 + 3) as usize];
+        assert_eq!(alpha(10, 5), 255, "beam near the top");
+        assert_eq!(alpha(64, 40), 255, "post in the middle");
+        assert_eq!(alpha(10, 40), 0, "see-through between posts");
+        assert!(img.rgba.chunks(4).all(|p| p[3] == 0 || p[3] == 255));
+    }
 
     #[test]
     fn pine_has_a_crown_a_trunk_and_clear_corners() {

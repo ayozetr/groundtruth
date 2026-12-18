@@ -31,6 +31,9 @@ attribution each one carries.
   floor, standing on the terrain, a window-bay facade in one of three colours (whitewash, cream,
   ochre), flat roof, solid walls in AC. Buildings
   touching the road or its verges are left out.
+- Guardrails where the ground drops more than 2.5 m beside the road (a galvanised rail on posts,
+  solid), and walls, retaining walls and road barriers from OpenStreetMap out to 150 m (dry-stone
+  walls 1.2 m high, cut back from the road and its verges).
 - TV replay cameras every ~220 m: beside the road on the outside of the bends, 3.5 m up, aimed
   back at the oncoming cars, kept out of buildings and trees.
 - Textures in DXT1.
@@ -75,7 +78,8 @@ language picks):
 3. Review it in the roadbook: the height profile, and each bend's grade (1 tightest to 6), side
    and the distance to the next, worked out from the AI's line, read the way the stage is driven.
    Picking one shows it on the map.
-4. Choose what the track has in the legend (one way or both, buildings, trees, aerial photo, how
+4. Choose what the track has in the legend (one way or both, buildings, trees, guardrails and
+   walls, aerial photo, how
    far the ground reaches) and build it, watching each stage; you can cancel.
 5. Install it in Assetto Corsa or open its folder.
 
@@ -125,6 +129,7 @@ Options for `generate`:
 | `--ortho` | `auto` | `auto` (PNOA orthophoto when the route is in Spain), `none` |
 | `--ortho-res` | 0.5 | Orthophoto metres per pixel (finer makes bigger tracks) |
 | `--trees` | `auto` | `auto` (trees where WorldCover maps forest), `none` |
+| `--barriers` | `auto` | `auto` (guardrails where the ground drops, walls from OSM), `none` |
 | `--tree-spacing` | 7 | Mean metres between trees in a forest |
 | `--tree-reach` | 120 | Trees stand up to this far from the road |
 | `--buildings` | `auto` | `auto` (Catastro in Spain, OSM elsewhere), `none` |

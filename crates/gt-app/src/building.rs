@@ -101,7 +101,9 @@ fn position(stage: Stage) -> usize {
 
 fn skipped(app: &App, stages: &[Stage]) -> bool {
     let s = &app.stage.settings;
-    (stages.contains(&Stage::Buildings) && !s.buildings) || (stages.contains(&Stage::Trees) && !s.trees)
+    (stages.contains(&Stage::Buildings) && !s.buildings)
+        || (stages.contains(&Stage::Trees) && !s.trees)
+        || (stages.contains(&Stage::Barriers) && !s.barriers)
 }
 
 fn row(ui: &mut egui::Ui, n: usize, name: &str, detail: String, step: Option<(usize, usize)>, state: State) {

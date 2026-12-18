@@ -20,6 +20,9 @@ pub enum Kind {
     Building,
     /// Building roofs: visual only.
     Roof,
+    /// Guardrails and walls beside the road: visible and solid. Style 0 is a metal rail, 1 a
+    /// stone wall.
+    Barrier,
 }
 
 #[derive(Debug, Clone)]

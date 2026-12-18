@@ -22,6 +22,7 @@ pub struct Settings {
     pub building_reach: f64,
     pub trees: bool,
     pub tree_reach: f64,
+    pub barriers: bool,
     pub reach: f64,
 }
 
@@ -36,6 +37,7 @@ impl Default for Settings {
             building_reach: 150.0,
             trees: true,
             tree_reach: 120.0,
+            barriers: true,
             reach: 250.0,
         }
     }

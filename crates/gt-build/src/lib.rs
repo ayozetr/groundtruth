@@ -29,6 +29,7 @@ pub enum Stage {
     Geometry,
     Buildings,
     Trees,
+    Barriers,
     Cameras,
     Ac,
     Problem,
@@ -47,6 +48,7 @@ impl Stage {
             Stage::Geometry => "geometry",
             Stage::Buildings => "buildings",
             Stage::Trees => "trees",
+            Stage::Barriers => "barriers",
             Stage::Cameras => "cameras",
             Stage::Ac => "ac",
             Stage::Problem => "problem",
@@ -83,6 +85,8 @@ pub struct Options {
     /// Metres per orthophoto pixel.
     pub ortho_res: f64,
     pub trees: bool,
+    /// Guardrails where the ground drops beside the road, and walls and barriers from the map.
+    pub barriers: bool,
     pub tree_spacing: f64,
     pub tree_reach: f64,
     pub buildings: bool,
@@ -716,6 +720,41 @@ pub fn build(o: &Options, plan: Plan, progress: &mut dyn FnMut(Event)) -> Result
         say!(Trees, "{tree_count} in {} meshes", tree_meshes.len());
         meshes.extend(tree_meshes);
         meshes.extend(colliders);
+    }
+
+    if o.barriers {
+        // Clear of every gate either layout has: 50 m in from each end and at each finish.
+        let (len, run) = (p.length(), gt_track::layout::runoff(p.length()));
+        let start = gt_track::layout::START_GATE_M;
+        let gates = [start, len - run, len - start, run];
+        let rails = gt_mesh::barriers::guardrails(&p, h_ref, height, &gates);
+        let reach = o.building_reach.min(o.reach - 10.0);
+        say!(Barriers, "asking Overpass for walls and barriers");
+        let found = osm::fetch_barriers(&client, &r.points, reach)?;
+        let lines: Vec<gt_mesh::barriers::MapBarrier> = found
+            .iter()
+            .map(|b| gt_mesh::barriers::MapBarrier {
+                line: b.line.iter().map(|q| frame.to_en(*q)).collect(),
+                road_barrier: b.road_barrier,
+            })
+            .collect();
+        let idx = terrain::StationIndex::new(&p);
+        let walls = gt_mesh::barriers::map_barriers(
+            &p,
+            &lines,
+            h_ref,
+            |e, n| terrain::ground_height(&p, &idx, e, n, height(e, n)),
+            reach,
+        );
+        say!(
+            Barriers,
+            "{} guardrails, {} walls and barriers from the map in {} meshes",
+            rails.len(),
+            found.len(),
+            walls.len()
+        );
+        meshes.extend(rails);
+        meshes.extend(walls);
     }
 
     let name = o

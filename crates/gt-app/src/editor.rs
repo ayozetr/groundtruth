@@ -642,6 +642,9 @@ fn legend(app: &mut App, ui: &mut egui::Ui) {
                             .suffix(" m"),
                     );
                 });
+                swatch_row(ui, theme::RAIL, |ui| {
+                    ui.checkbox(&mut s.barriers, t("Guardarraíles y muros", "Guardrails and walls"));
+                });
                 swatch_row(ui, theme::PHOTO, |ui| {
                     ui.checkbox(&mut s.ortho, t("Ortofoto (en España)", "Aerial photo (in Spain)"));
                 });

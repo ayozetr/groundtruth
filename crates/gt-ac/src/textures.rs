@@ -131,6 +131,45 @@ pub fn facade(plaster: [f32; 3]) -> Image {
     img
 }
 
+/// A dry-stone wall: rows of irregular stones in dark joints. A tile is 2 m by 2 m.
+pub fn stone_wall() -> Image {
+    let s = 256u32;
+    let mut img = Image::new(s, s);
+    let rows = 7u32;
+    for y in 0..s {
+        let row = y * rows / s;
+        let in_row = (y * rows % s) as f32 / s as f32;
+        for x in 0..s {
+            // Each row splits into stones of uneven width, offset from the row below.
+            let u = (x as f32 / s as f32 + hash(row, 0, 5) * 0.5) % 1.0;
+            let cells = 6u32;
+            let mut edge = 0.0f32;
+            let mut stone = 0u32;
+            for c in 0..cells {
+                edge += (0.6 + 0.8 * hash(row, c, 9)) / cells as f32 * (cells as f32 / 6.0);
+                if u < edge.min(1.0) || c == cells - 1 {
+                    stone = c;
+                    break;
+                }
+            }
+            let start = (0..stone)
+                .map(|c| (0.6 + 0.8 * hash(row, c, 9)) / cells as f32)
+                .sum::<f32>();
+            let joint_u = (u - start).abs() < 0.012;
+            let joint_v = !(0.06..0.94).contains(&in_row);
+            let grain = fbm(x as f32 / s as f32, y as f32 / s as f32, 16, 91);
+            let tone = 0.75 + 0.35 * hash(row, stone, 17);
+            let c = if joint_u || joint_v {
+                shade([52.0, 48.0, 44.0], 0.9 + 0.2 * grain)
+            } else {
+                shade([128.0, 120.0, 108.0], tone * (0.85 + 0.3 * grain))
+            };
+            img.put(x, y, c);
+        }
+    }
+    img
+}
+
 /// A flat roof: grey concrete with darker patches.
 pub fn roof() -> Image {
     textured(256, [128.0, 124.0, 118.0], 71, 0.35)

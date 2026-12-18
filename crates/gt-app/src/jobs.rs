@@ -53,6 +53,7 @@ pub fn options(stage: &Stage, settings: &Settings) -> Options {
         tree_spacing: 7.0,
         tree_reach: settings.tree_reach,
         buildings: settings.buildings,
+        barriers: settings.barriers,
         building_reach: settings.building_reach,
         directions: match settings.ways {
             Ways::Up => gt_track::Directions::Forward,

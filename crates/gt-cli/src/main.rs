@@ -75,6 +75,9 @@ enum Command {
         /// Trees stand up to this far from the road, metres.
         #[arg(long, default_value_t = 120.0)]
         tree_reach: f64,
+        /// Guardrails where the ground drops beside the road, and walls from OSM: auto (yes), none.
+        #[arg(long, value_enum, default_value = "auto")]
+        barriers: Trees,
         /// Buildings from the Catastro (Spain only): auto (yes), none.
         #[arg(long, value_enum, default_value = "auto")]
         buildings: Trees,
@@ -115,7 +118,7 @@ enum Layouts {
     Both,
 }
 
-/// Whether to add an optional layer (trees, buildings).
+/// Whether to add an optional layer (trees, buildings, barriers).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
 enum Trees {
     Auto,
@@ -166,6 +169,7 @@ fn main() -> Result<()> {
             tree_reach,
             buildings,
             building_reach,
+            barriers,
             layouts,
             ai_line,
         } => {
@@ -190,6 +194,7 @@ fn main() -> Result<()> {
                     tree_spacing,
                     tree_reach,
                     buildings: buildings == Trees::Auto,
+                    barriers: barriers == Trees::Auto,
                     building_reach,
                     directions: match layouts {
                         Layouts::Forward => gt_track::Directions::Forward,

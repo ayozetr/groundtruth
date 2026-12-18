@@ -188,13 +188,14 @@ fn roadbook_in(lang: Lang, name: &str, timed_m: f64, notes: &[Note]) -> String {
 }
 
 /// The build's stages as the app lists them, in order: (Spanish, English, the [`Stage`]s covered).
-pub const STAGES: [(&str, &str, &[Stage]); 8] = [
+pub const STAGES: [(&str, &str, &[Stage]); 9] = [
     ("Carreteras", "Roads", &[Stage::Roads]),
     ("Relieve", "Elevation", &[Stage::Elevation]),
     ("Ruta", "Route", &[Stage::Route]),
     ("Terreno", "Ground", &[Stage::Orthophoto, Stage::Geometry]),
     ("Edificios", "Buildings", &[Stage::Buildings]),
     ("Árboles", "Trees", &[Stage::Trees]),
+    ("Barreras", "Barriers", &[Stage::Barriers]),
     ("Cámaras", "Cameras", &[Stage::Cameras]),
     (
         "Assetto Corsa",
@@ -277,6 +278,11 @@ fn event_in(lang: Lang, e: &Event) -> String {
             Some(n) => format!("{n} árboles"),
             None => t.into(),
         },
+        Stage::Barriers if t.starts_with("asking") => "Pidiendo los muros a OpenStreetMap".into(),
+        Stage::Barriers => {
+            let n = |k: usize| words.get(k).copied().unwrap_or("?");
+            format!("{} guardarraíles, {} muros y barreras del mapa", n(0), n(2))
+        }
         Stage::Cameras => match first_num() {
             Some(n) if t.contains("(reverse)") => format!("{n} cámaras de TV en sentido contrario"),
             Some(n) => format!("{n} cámaras de TV"),
@@ -328,6 +334,11 @@ mod tests {
                 "815 edificios",
             ),
             (Stage::Trees, "214 in 12 meshes", "214 árboles"),
+            (
+                Stage::Barriers,
+                "12 guardrails, 1527 walls and barriers from the map in 31 meshes",
+                "12 guardarraíles, 1527 muros y barreras del mapa",
+            ),
             (Stage::Cameras, "32 TV cameras (forward)", "32 cámaras de TV"),
             (Stage::Ac, "validation ok", "Comprobada: todo en orden"),
         ];

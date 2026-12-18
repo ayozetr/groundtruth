@@ -188,6 +188,39 @@ fn page_problem(body: &[u8]) -> Option<String> {
 }
 
 /// A building from OSM: its outline and how many floors it rises.
+/// A wall or barrier along the ground, as drawn on the map.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Barrier {
+    pub line: Vec<LatLon>,
+    /// A metal or concrete road barrier rather than a wall.
+    pub road_barrier: bool,
+}
+
+/// Walls, retaining walls and road barriers within `margin_m` of the route.
+pub fn fetch_barriers(client: &Client, route: &[LatLon], margin_m: f64) -> Result<Vec<Barrier>> {
+    let body = client.post_form(
+        "overpass",
+        OVERPASS_URLS,
+        &[("data", &barriers_query(route, margin_m))],
+        reject,
+    )?;
+    Ok(barriers(&parse(&body)?))
+}
+
+pub fn barriers(data: &RoadData) -> Vec<Barrier> {
+    data.ways
+        .iter()
+        .filter(|w| w.nodes.len() >= 2)
+        .filter_map(|w| {
+            let kind = w.tag("barrier")?;
+            Some(Barrier {
+                line: w.nodes.iter().map(|n| data.nodes[n]).collect(),
+                road_barrier: matches!(kind, "guard_rail" | "jersey_barrier"),
+            })
+        })
+        .collect()
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct Building {
     pub outline: Vec<LatLon>,
@@ -230,6 +263,20 @@ pub fn building_floors(tags: &HashMap<String, String>) -> Option<u32> {
 }
 
 pub fn buildings_query(route: &[LatLon], margin_m: f64) -> String {
+    around_query(route, margin_m, "way[\"building\"]")
+}
+
+/// Walls and barriers within `margin_m` of the route.
+pub fn barriers_query(route: &[LatLon], margin_m: f64) -> String {
+    around_query(
+        route,
+        margin_m,
+        "way[\"barrier\"~\"^(wall|retaining_wall|guard_rail|jersey_barrier)$\"]",
+    )
+}
+
+/// `select` ways within `margin_m` of the route, with their nodes.
+fn around_query(route: &[LatLon], margin_m: f64, select: &str) -> String {
     // Overpass's `around` takes a polyline; points every ~100 m keep the query short.
     let mut pts = Vec::new();
     let mut last: Option<LatLon> = None;
@@ -246,7 +293,7 @@ pub fn buildings_query(route: &[LatLon], margin_m: f64) -> String {
     }
     let line: Vec<String> = pts.iter().map(|p| format!("{:.6},{:.6}", p.lat, p.lon)).collect();
     format!(
-        "[out:json][timeout:180];way[\"building\"](around:{margin_m:.0},{});(._;>;);out body;",
+        "[out:json][timeout:180];{select}(around:{margin_m:.0},{});(._;>;);out body;",
         line.join(",")
     )
 }

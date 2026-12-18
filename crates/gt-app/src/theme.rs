@@ -17,6 +17,7 @@ pub const BROWN: Color32 = Color32::from_rgb(0x4c, 0x3a, 0x2b);
 pub const FOREST: Color32 = Color32::from_rgb(0x5e, 0x8c, 0x4e);
 pub const WATER: Color32 = Color32::from_rgb(0x2f, 0x6e, 0x9e);
 pub const BUILDING: Color32 = Color32::from_rgb(0x6b, 0x62, 0x58);
+pub const RAIL: Color32 = Color32::from_rgb(0x9c, 0xa3, 0xa8);
 pub const PHOTO: Color32 = Color32::from_rgb(0xa9, 0x9a, 0x7c);
 /// Where you are: the note being read, the waypoint being moved.
 pub const HERE: Color32 = Color32::from_rgb(0xff, 0xf6, 0xcc);

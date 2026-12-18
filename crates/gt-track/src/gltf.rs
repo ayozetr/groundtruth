@@ -23,11 +23,12 @@ fn kind_name(k: Kind) -> &'static str {
         Kind::Tree => "tree",
         Kind::Building => "building",
         Kind::Roof => "roof",
+        Kind::Barrier => "barrier",
     }
 }
 
 /// Flat-colour materials: one per kind, per surface for roads, per style for building walls.
-const KINDS: [(Kind, Surface, u8, &str, [f32; 4]); 10] = [
+const KINDS: [(Kind, Surface, u8, &str, [f32; 4]); 12] = [
     (Kind::Road, Surface::Asphalt, 0, "road", [0.28, 0.28, 0.29, 1.0]),
     (Kind::Verge, Surface::Asphalt, 0, "verge", [0.29, 0.41, 0.18, 1.0]),
     (Kind::Terrain, Surface::Asphalt, 0, "terrain", [0.38, 0.40, 0.24, 1.0]),
@@ -36,6 +37,14 @@ const KINDS: [(Kind, Surface, u8, &str, [f32; 4]); 10] = [
     (Kind::Road, Surface::Dirt, 0, "dirt_road", [0.42, 0.34, 0.24, 1.0]),
     (Kind::Building, Surface::Asphalt, 0, "building", [0.86, 0.83, 0.77, 1.0]),
     (Kind::Roof, Surface::Asphalt, 0, "roof", [0.50, 0.48, 0.45, 1.0]),
+    (Kind::Barrier, Surface::Asphalt, 0, "guardrail", [0.72, 0.74, 0.75, 1.0]),
+    (
+        Kind::Barrier,
+        Surface::Asphalt,
+        1,
+        "stone_wall",
+        [0.48, 0.45, 0.41, 1.0],
+    ),
     (
         Kind::Building,
         Surface::Asphalt,
@@ -58,7 +67,11 @@ fn material_of(m: &Mesh) -> usize {
     } else {
         Surface::Asphalt
     };
-    let style = if m.kind == Kind::Building { m.style } else { 0 };
+    let style = if matches!(m.kind, Kind::Building | Kind::Barrier) {
+        m.style
+    } else {
+        0
+    };
     KINDS
         .iter()
         .position(|(k, s, st, _, _)| *k == m.kind && *s == surface && *st == style)
@@ -66,8 +79,9 @@ fn material_of(m: &Mesh) -> usize {
 }
 
 struct Bin {
-    /// The material of tree sprites (after the per-kind and per-image ones).
+    /// The materials of tree sprites and guardrails (after the per-kind and per-image ones).
     tree_material: usize,
+    rail_material: usize,
     data: Vec<u8>,
     views: Vec<Value>,
     accessors: Vec<Value>,
@@ -125,6 +139,7 @@ impl Bin {
         let material = match m.image {
             Some(i) => KINDS.len() + i,
             None if m.kind == Kind::Tree => self.tree_material,
+            None if m.kind == Kind::Barrier && m.style == 0 => self.rail_material,
             None => material_of(m),
         };
         json!({
@@ -152,8 +167,11 @@ fn png_bytes(img: &gt_mesh::Image) -> Vec<u8> {
 
 /// The whole track as a `.glb`.
 pub fn glb(track: &Track) -> Vec<u8> {
+    let has_trees = track.meshes.iter().any(|m| m.kind == Kind::Tree);
+    let has_rails = track.meshes.iter().any(|m| m.kind == Kind::Barrier && m.style == 0);
     let mut bin = Bin {
         tree_material: KINDS.len() + track.images.len(),
+        rail_material: KINDS.len() + track.images.len() + has_trees as usize,
         data: Vec::new(),
         views: Vec::new(),
         accessors: Vec::new(),
@@ -194,19 +212,25 @@ pub fn glb(track: &Track) -> Vec<u8> {
             "pbrMetallicRoughness": {"baseColorTexture": {"index": i}, "metallicFactor": 0.0, "roughnessFactor": 1.0},
         }));
     }
-    // Trees: the pine sprite, cut out where it's transparent and seen from both sides.
-    if track.meshes.iter().any(|m| m.kind == Kind::Tree) {
+    // Trees and guardrails: sprites cut out where they're transparent, seen from both sides.
+    for (used, name, sprite) in [
+        (has_trees, "tree", crate::sprites::pine as fn() -> gt_mesh::Image),
+        (has_rails, "guardrail_sprite", crate::sprites::guardrail),
+    ] {
+        if !used {
+            continue;
+        }
         while !bin.data.len().is_multiple_of(4) {
             bin.data.push(0);
         }
-        let png = png_bytes(&crate::sprites::pine());
+        let png = png_bytes(&sprite());
         bin.views
             .push(json!({"buffer": 0, "byteOffset": bin.data.len(), "byteLength": png.len()}));
         bin.data.extend_from_slice(&png);
         images.push(json!({"bufferView": bin.views.len() - 1, "mimeType": "image/png"}));
         textures.push(json!({"source": images.len() - 1}));
         materials.push(json!({
-            "name": "tree",
+            "name": name,
             "alphaMode": "MASK",
             "alphaCutoff": 0.5,
             "doubleSided": true,

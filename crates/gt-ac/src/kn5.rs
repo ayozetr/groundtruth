@@ -58,6 +58,27 @@ impl Material {
         }
     }
 
+    /// `ksPerPixel` with alpha test (`ksPerPixelAT`, same properties plus `ksAlphaRef`, per the
+    /// SDK's shader page): pixels below half alpha aren't drawn.
+    pub fn per_pixel_cutout(
+        name: &str,
+        texture: &str,
+        ambient: f32,
+        diffuse: f32,
+        specular: f32,
+        specular_exp: f32,
+    ) -> Self {
+        let mut m = Self::per_pixel(name, texture, ambient, diffuse, specular, specular_exp);
+        m.shader = "ksPerPixelAT".into();
+        m.alpha_tested = true;
+        for (k, v) in &mut m.properties {
+            if k == "ksAlphaRef" {
+                *v = 0.5;
+            }
+        }
+        m
+    }
+
     /// AC's tree shader (`ksTree`, alpha-tested, same properties as `ksPerPixel` per the SDK's
     /// shader pages) with one sprite texture.
     pub fn tree(name: &str, texture: &str) -> Self {

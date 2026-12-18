@@ -55,6 +55,11 @@ fn ac_name(m: &Mesh, counters: &mut HashMap<Kind, usize>) -> (String, String) {
             ["facade_0", "facade_1", "facade_2"][m.style as usize % 3],
         ),
         Kind::Roof => (format!("ROOF_{k:03}"), "roof"),
+        // Solid, and seen: a rail or a stone wall.
+        Kind::Barrier => (
+            format!("1WALL_{}", m.name.to_ascii_uppercase()),
+            if m.style == 0 { "rail" } else { "stone" },
+        ),
         Kind::Wall => (
             format!("1WALL_{}", m.name.trim_start_matches("wall_").to_ascii_uppercase()),
             "grass",
@@ -99,6 +104,11 @@ fn materials(images: &[gt_mesh::Image]) -> (Vec<(String, Vec<u8>)>, Vec<Material
             dds::encode_dxt1(&textures::facade(textures::FACADE_COLOURS[2])),
         ),
         ("roof.dds".to_string(), dds::encode_dxt1(&textures::roof())),
+        (
+            "guardrail.dds".to_string(),
+            dds::encode_dxt1(&gt_track::sprites::guardrail()),
+        ),
+        ("stone_wall.dds".to_string(), dds::encode_dxt1(&textures::stone_wall())),
     ];
     let mut materials = vec![
         Material::per_pixel("road", "road_marked.dds", 0.35, 0.42, 0.06, 28.0),
@@ -111,6 +121,8 @@ fn materials(images: &[gt_mesh::Image]) -> (Vec<(String, Vec<u8>)>, Vec<Material
         Material::per_pixel("facade_1", "facade_1.dds", 0.4, 0.5, 0.04, 10.0),
         Material::per_pixel("facade_2", "facade_2.dds", 0.4, 0.5, 0.04, 10.0),
         Material::per_pixel("roof", "roof.dds", 0.4, 0.5, 0.02, 10.0),
+        Material::per_pixel_cutout("rail", "guardrail.dds", 0.4, 0.5, 0.3, 30.0),
+        Material::per_pixel("stone", "stone_wall.dds", 0.4, 0.5, 0.01, 8.0),
     ];
     for (i, img) in images.iter().enumerate() {
         let name = ortho_material(i);
