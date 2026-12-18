@@ -1,6 +1,6 @@
 # Assetto Corsa EVO
 
-Research notes, 2026-12-18.
+Research notes, 2026-12-18 (updated the same day for 0.10).
 
 - Kunos, early access, at 0.9.1 at the time of writing. Kunos' own engine; content in `.kspkg`
   packages.
@@ -35,3 +35,51 @@ Steam tool "Assetto Corsa EVO SDK", 647 MB: `AssettoCorsaEVOEditor.exe` (131 MB)
 Sources: [overtake.gg on 0.7](https://www.overtake.gg/news/assetto-corsa-evo-opens-the-gates-to-modding-with-new-sdk-toolset.4550/),
 [simracingcockpit.gg](https://simracingcockpit.gg/assetto-corsa-evo-mods/),
 [assettocorsamods.net thread](https://assettocorsamods.net/threads/assetto-corsa-evo-modding.3444/).
+
+## 0.10: official mod packages (2026-12-18)
+
+The installed game is **0.10.1** (`Build release 0.10.1+release.112`, from its log). Since 0.10 the
+game loads **mod packages** in `.kspkg` form from `%USERPROFILE%\Saved Games\ACE\mods` (under
+Proton: the prefix's `Saved Games/ACE`). The game's own content is one 105 GB `content.kspkg`.
+
+From the game's log, a track is loaded as `content\tracks\<name>\<name>.scene`; the game mode
+looks for collections of scene actors with splines (`track_limits_left`...), spawn points
+(`StartingPositionType_OnTrack`) and TV cameras.
+
+### The `.kspkg` container
+
+Described in [ArakiW/ac2evo-converter](https://github.com/ArakiW/ac2evo-converter) (MIT), an AC1 to
+EVO converter, and **checked by us against the installed `sdk.kspkg`** with a reader of our own
+(2,425 entries, every path hash matching):
+
+- File payloads one after another from offset 0, zero-padded so they end on a 1 MiB boundary.
+- Payloads are XOR-ed from their first byte with the little-endian 64-bit key
+  `0x9F9721A97D1135C1`, except `.texturemips` (stored raw for DirectStorage).
+- At the end, a fixed 64 MiB file table (262,144 slots of 256 bytes), XOR-ed with the same key.
+  Each entry: path (UTF-8, backslashes, up to 227 bytes, zero-padded), is-directory byte (228),
+  is-encrypted byte (229), path length u16 (230), FNV-1a 64 of the lower-cased path as UTF-16LE
+  (232), size u64 (240), offset u64 (248). Directories are entries too (size and offset 0).
+  Entries are sorted by hash.
+
+### Data formats
+
+The data files (`.track`, `.scene`, `.mesh`, `.table`...) are **Protobuf messages**. Their schemas
+are compiled into the SDK editor (and the game) as standard embedded `FileDescriptorProto`s and
+can be read from the installed executable. Groundtruth will read them from the user's own SDK at
+run time and never ship them.
+
+Per the converter's README, a track package holds `.track` and `.scene` files, chunked static
+meshes, physics colliders with surface definitions, starting grids, pit boxes, hot-lap spawns,
+timing gates, AI splines (fast lane and pit lane) and track maps; tracks are registered through a
+separate small package rather than by editing `content.kspkg`.
+
+`sdk.kspkg` holds `system\tracks.table` (the track registry) and shared track assets
+(`content\tracks\common_assets`: post-processing, curves, sky, overrides).
+
+### Plan
+
+1. A `gt-evo` crate: `.kspkg` reader and writer, tested on our own packages and against
+   `sdk.kspkg`.
+2. Schemas from the installed SDK at run time; messages encoded dynamically.
+3. Study one official track's files with those schemas.
+4. Write ours: geometry, surfaces, splines, grid, gates, AI line, registry; install into `mods`.
