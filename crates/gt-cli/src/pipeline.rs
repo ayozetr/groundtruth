@@ -184,11 +184,11 @@ pub fn road_width(w: &Way) -> f64 {
 
 /// What a way is made of, from OSM's `surface` (the classes mapcreator settled on):
 /// sealed, gravel (compacted, unpaved), or dirt (loose). An untagged `highway=track` is unsealed in
-/// its own right: dirt at `tracktype=grade4` or `grade5`, gravel otherwise. Anything else untagged
-/// is taken as sealed.
-pub fn road_surface(w: &Way) -> Surface {
+/// its own right: dirt at `tracktype=grade4` or `grade5`, gravel otherwise. An untagged main road
+/// is sealed; an untagged minor road is `None`, left to its neighbours (`fill_surfaces`).
+pub fn road_surface(w: &Way) -> Option<Surface> {
     let surface = w.tag("surface").map(|s| s.to_ascii_lowercase());
-    match surface.as_deref() {
+    Some(match surface.as_deref() {
         Some("asphalt" | "paved" | "chipseal" | "sealed" | "paving_stones" | "sett" | "metal") => Surface::Asphalt,
         Some(s) if s == "concrete" || s.starts_with("concrete:") => Surface::Asphalt,
         Some("unpaved" | "gravel" | "fine_gravel" | "compacted" | "pebblestone" | "rock" | "grass" | "woodchips") => {
@@ -199,8 +199,43 @@ pub fn road_surface(w: &Way) -> Surface {
             Some("grade4" | "grade5") => Surface::Dirt,
             _ => Surface::Gravel,
         },
+        _ if matches!(
+            w.tag("highway"),
+            Some("unclassified" | "service" | "residential" | "living_street")
+        ) =>
+        {
+            return None;
+        }
         _ => Surface::Asphalt,
+    })
+}
+
+/// Fills untagged stretches from their neighbours: a stretch between two unsealed ones, or at an
+/// end next to an unsealed one, takes that surface (the nearer one before it if they differ); any
+/// other untagged stretch is sealed. A minor road left untagged between forest tracks is very
+/// likely a forest track too; one between two tarmac roads very likely tarmac.
+pub fn fill_surfaces(tagged: &[Option<Surface>]) -> Vec<Surface> {
+    let mut out: Vec<Surface> = Vec::with_capacity(tagged.len());
+    let mut i = 0;
+    while i < tagged.len() {
+        if let Some(s) = tagged[i] {
+            out.push(s);
+            i += 1;
+            continue;
+        }
+        let end = (i..tagged.len()).find(|&k| tagged[k].is_some()).unwrap_or(tagged.len());
+        let before = i.checked_sub(1).and_then(|k| tagged[k]);
+        let after = tagged.get(end).copied().flatten();
+        let fill = match (before, after) {
+            (Some(b), Some(a)) if !b.is_sealed() && !a.is_sealed() => b,
+            (Some(b), None) if !b.is_sealed() => b,
+            (None, Some(a)) if !a.is_sealed() => a,
+            _ => Surface::Asphalt,
+        };
+        out.extend(std::iter::repeat_n(fill, end - i));
+        i = end;
     }
+    out
 }
 
 /// Lowercase ASCII, digits and underscores, accents folded.
@@ -327,7 +362,8 @@ pub fn generate(o: &Options) -> Result<Option<PathBuf>> {
     let elevation = Elevation { mdt05, copernicus };
     let height = |e: f64, n: f64| elevation.height(frame.to_latlon(e, n));
     let mut p = Profile::build(&pts, &widths, height);
-    let surfaces: Vec<Surface> = r.segment_way.iter().map(|&wi| road_surface(&data.ways[wi])).collect();
+    let tagged: Vec<Option<Surface>> = r.segment_way.iter().map(|&wi| road_surface(&data.ways[wi])).collect();
+    let surfaces = fill_surfaces(&tagged);
     p.set_surfaces(&surfaces);
     let unsealed_m: f64 = p
         .surface_runs()
@@ -629,28 +665,46 @@ mod tests {
 
     #[test]
     fn surface_from_tags() {
-        assert_eq!(road_surface(&way(&[("highway", "tertiary")])), Surface::Asphalt);
+        use Surface::*;
+        assert_eq!(road_surface(&way(&[("highway", "tertiary")])), Some(Asphalt));
+        assert_eq!(road_surface(&way(&[("highway", "unclassified")])), None);
         assert_eq!(
             road_surface(&way(&[("highway", "tertiary"), ("surface", "concrete:plates")])),
-            Surface::Asphalt
+            Some(Asphalt)
         );
         assert_eq!(
             road_surface(&way(&[("highway", "unclassified"), ("surface", "unpaved")])),
-            Surface::Gravel
+            Some(Gravel)
         );
-        assert_eq!(road_surface(&way(&[("highway", "track")])), Surface::Gravel);
+        assert_eq!(road_surface(&way(&[("highway", "track")])), Some(Gravel));
         assert_eq!(
             road_surface(&way(&[("highway", "track"), ("tracktype", "grade5")])),
-            Surface::Dirt
+            Some(Dirt)
         );
         assert_eq!(
             road_surface(&way(&[("highway", "track"), ("surface", "asphalt")])),
-            Surface::Asphalt
+            Some(Asphalt)
         );
         assert_eq!(
             road_surface(&way(&[("highway", "service"), ("surface", "Earth")])),
-            Surface::Dirt
+            Some(Dirt)
         );
+    }
+
+    #[test]
+    fn untagged_stretches_take_their_neighbours() {
+        use Surface::*;
+        let f = |v: &[Option<Surface>]| fill_surfaces(v);
+        // Between gravel and dirt: the one before. Between tarmac and gravel: tarmac.
+        assert_eq!(
+            f(&[Some(Gravel), None, None, Some(Dirt)]),
+            vec![Gravel, Gravel, Gravel, Dirt]
+        );
+        assert_eq!(f(&[Some(Asphalt), None, Some(Gravel)]), vec![Asphalt, Asphalt, Gravel]);
+        // At the ends, next to unsealed: unsealed. Nothing tagged at all: tarmac.
+        assert_eq!(f(&[None, Some(Gravel)]), vec![Gravel, Gravel]);
+        assert_eq!(f(&[Some(Dirt), None]), vec![Dirt, Dirt]);
+        assert_eq!(f(&[None, None]), vec![Asphalt, Asphalt]);
     }
 
     #[test]
