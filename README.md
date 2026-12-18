@@ -36,8 +36,7 @@ attribution each one carries.
 - Textures in DXT1.
 - A start grid (up to 5 cars), timing gates, a hot-lap start, invisible walls at both ends.
 - An AI racing line (minimum curvature, 1 m clear of each edge) with a speed profile, and pace
-  hints that stop the AI after the
-  finish.
+  hints that stop the AI after the finish.
 - `map.png`, the UI images and `ui_track.json` for the game and Content Manager.
 
 Not yet: signs, barriers, junctions with side roads, a GUI.
