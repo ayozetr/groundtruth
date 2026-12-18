@@ -25,6 +25,41 @@ fn class_cost(highway: Option<&str>) -> f64 {
     }
 }
 
+/// Which ways a stretch is driven, as its way is drawn.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Dir {
+    Both,
+    Forward,
+    Backward,
+}
+
+/// How far apart two roads can be and still count as equally near a waypoint: a dual carriageway's
+/// halves.
+const CARRIAGEWAY_M: f64 = 20.0;
+/// Roads this close to the nearest count as meeting at the same junction.
+const JUNCTION_M: f64 = 5.0;
+/// How far the other carriageway can be when the nearer one runs the wrong way.
+const MEDIAN_M: f64 = 60.0;
+
+/// One-way only where a road is split into one carriageway per direction (motorways, trunk roads
+/// and slip roads): there the two directions are separate roads, and ignoring that makes a route
+/// hop between them. Elsewhere a closed road is driven either way, one-way street or not.
+fn direction(w: &crate::osm::Way) -> Dir {
+    let highway = w.tag("highway").unwrap_or("");
+    let split = matches!(highway, "motorway" | "trunk") || highway.ends_with("_link");
+    if !split {
+        return Dir::Both;
+    }
+    match w.tag("oneway") {
+        Some("yes" | "1" | "true") => Dir::Forward,
+        Some("-1" | "reverse") => Dir::Backward,
+        Some(_) => Dir::Both,
+        // Motorways and their slip roads are one-way unless tagged otherwise.
+        None if highway == "motorway" || highway == "motorway_link" => Dir::Forward,
+        None => Dir::Both,
+    }
+}
+
 struct Edge {
     to: i64,
     cost: f64,
@@ -50,19 +85,27 @@ impl PartialOrd for Item {
 /// than `max_snap_m`. Snapping to the nearest road node instead would pick a side street's node over
 /// a motorway whose nodes are hundreds of metres apart.
 ///
-/// One-way tags are ignored: a closed road is driven either way, and a track's reverse layout is
-/// planned anyway.
+/// One-way tags count only on dual carriageways (see [`direction`]): elsewhere a closed road is
+/// driven either way, and a track's reverse layout is the same road backwards.
 pub fn plan(data: &RoadData, waypoints: &[LatLon], max_snap_m: f64) -> Result<Route> {
+    // If one-way carriageways leave no way through (an area cut too tight to turn round in, say),
+    // a route that ignores them beats none.
+    plan_with(data, waypoints, max_snap_m, true)
+        .or_else(|e| plan_with(data, waypoints, max_snap_m, false).map_err(|_| e))
+}
+
+fn plan_with(data: &RoadData, waypoints: &[LatLon], max_snap_m: f64, one_way: bool) -> Result<Route> {
     anyhow::ensure!(waypoints.len() >= 2, "a route needs at least two points");
     let frame = LocalFrame::new(waypoints[0]);
     let en = |id: &i64| frame.to_en(data.nodes[id]);
-    // Every stretch between two consecutive nodes: (from, to, way, cost per metre).
-    let mut segments: Vec<(i64, i64, usize, f64)> = Vec::new();
+    // Every stretch between two consecutive nodes: (from, to, way, cost per metre, direction).
+    let mut segments: Vec<(i64, i64, usize, f64, Dir)> = Vec::new();
     for (wi, w) in data.ways.iter().enumerate() {
+        let dir = if one_way { direction(w) } else { Dir::Both };
         let k = class_cost(w.tag("highway"));
         for pair in w.nodes.windows(2) {
             if pair[0] != pair[1] {
-                segments.push((pair[0], pair[1], wi, k));
+                segments.push((pair[0], pair[1], wi, k, dir));
             }
         }
     }
@@ -70,12 +113,16 @@ pub fn plan(data: &RoadData, waypoints: &[LatLon], max_snap_m: f64) -> Result<Ro
 
     // Where each waypoint lands: a segment, how far along it (0 to 1), and the point.
     let mut snaps: Vec<(usize, f64, (f64, f64))> = Vec::new();
-    for p in waypoints {
-        let (e, n) = frame.to_en(*p);
-        let (si, t, q, d) = segments
+    let pts: Vec<(f64, f64)> = waypoints.iter().map(|p| frame.to_en(*p)).collect();
+    for (ki, p) in waypoints.iter().enumerate() {
+        let (e, n) = pts[ki];
+        // The way the stage runs here: from the point before to the point after.
+        let (from, to) = (pts[ki.saturating_sub(1)], pts[(ki + 1).min(pts.len() - 1)]);
+        let travel = (to.0 - from.0, to.1 - from.1);
+        let candidates: Vec<(usize, f64, (f64, f64), f64)> = segments
             .iter()
             .enumerate()
-            .map(|(si, (a, b, _, _))| {
+            .map(|(si, (a, b, _, _, _))| {
                 let (ea, na) = en(a);
                 let (eb, nb) = en(b);
                 let (de, dn) = (eb - ea, nb - na);
@@ -88,7 +135,47 @@ pub fn plan(data: &RoadData, waypoints: &[LatLon], max_snap_m: f64) -> Result<Ro
                 let q = (ea + t * de, na + t * dn);
                 (si, t, q, ((e - q.0).powi(2) + (n - q.1).powi(2)).sqrt())
             })
-            .min_by(|a, b| a.3.total_cmp(&b.3))
+            .collect();
+        let nearest = candidates.iter().map(|c| c.3).fold(f64::MAX, f64::min);
+        // A dual carriageway's two halves are a few metres apart: of the roads about as near, take
+        // one that can be driven the way the stage goes, so the route doesn't start on the
+        // opposite carriageway and turn round at the next junction.
+        let drivable = |c: &&(usize, f64, (f64, f64), f64)| {
+            let (a, b, _, _, dir) = segments[c.0];
+            let ((ea, na), (eb, nb)) = (en(&a), en(&b));
+            let along = (eb - ea) * travel.0 + (nb - na) * travel.1;
+            match dir {
+                Dir::Both => true,
+                Dir::Forward => along >= 0.0,
+                Dir::Backward => along <= 0.0,
+            }
+        };
+        // How well a stretch lines up with the stage here, 0 (across) to 1 (along).
+        let aligned = |c: &(usize, f64, (f64, f64), f64)| {
+            let (a, b, _, _, _) = segments[c.0];
+            let ((ea, na), (eb, nb)) = (en(&a), en(&b));
+            let (de, dn) = (eb - ea, nb - na);
+            let norm = (de.hypot(dn) * travel.0.hypot(travel.1)).max(1e-9);
+            ((de * travel.0 + dn * travel.1) / norm).abs()
+        };
+        let closest = |within: f64, split_only: bool| {
+            let fit: Vec<_> = candidates
+                .iter()
+                .filter(|c| c.3 <= within)
+                .filter(|c| !split_only || segments[c.0].4 != Dir::Both)
+                .filter(drivable)
+                .collect();
+            let best = fit.iter().map(|c| c.3).fold(f64::MAX, f64::min);
+            // At a junction several roads are about as near: take the one the stage runs along.
+            fit.into_iter()
+                .filter(|c| c.3 <= best + JUNCTION_M)
+                .max_by(|a, b| aligned(a).total_cmp(&aligned(b)).then(b.3.total_cmp(&a.3)))
+        };
+        // About as near and drivable; else the other carriageway of a road with a wide median;
+        // else simply the nearest.
+        let (si, t, q, d) = *closest(nearest + CARRIAGEWAY_M, false)
+            .or_else(|| closest(nearest + MEDIAN_M, true))
+            .or_else(|| candidates.iter().min_by(|a, b| a.3.total_cmp(&b.3)))
             .expect("segments is not empty");
         anyhow::ensure!(
             d <= max_snap_m,
@@ -105,7 +192,7 @@ pub fn plan(data: &RoadData, waypoints: &[LatLon], max_snap_m: f64) -> Result<Ro
     let mut snapped = Vec::new();
     let mut splits: HashMap<usize, Vec<(f64, i64)>> = HashMap::new();
     for (k, &(si, t, q)) in snaps.iter().enumerate() {
-        let (a, b, _, _) = segments[si];
+        let (a, b, _, _, _) = segments[si];
         let (ea, na) = en(&a);
         let (eb, nb) = en(&b);
         let len = ((eb - ea).powi(2) + (nb - na).powi(2)).sqrt();
@@ -123,22 +210,26 @@ pub fn plan(data: &RoadData, waypoints: &[LatLon], max_snap_m: f64) -> Result<Ro
     }
     let at = |id: &i64| -> (f64, f64) { extra.get(id).map(|p| frame.to_en(*p)).unwrap_or_else(|| en(id)) };
     let mut graph: HashMap<i64, Vec<Edge>> = HashMap::new();
-    let link = |a: i64, b: i64, way: usize, k: f64, graph: &mut HashMap<i64, Vec<Edge>>| {
+    let link = |a: i64, b: i64, way: usize, k: f64, dir: Dir, graph: &mut HashMap<i64, Vec<Edge>>| {
         let ((ea, na), (eb, nb)) = (at(&a), at(&b));
         let cost = ((ea - eb).powi(2) + (na - nb).powi(2)).sqrt() * k;
-        graph.entry(a).or_default().push(Edge { to: b, cost, way });
-        graph.entry(b).or_default().push(Edge { to: a, cost, way });
+        if dir != Dir::Backward {
+            graph.entry(a).or_default().push(Edge { to: b, cost, way });
+        }
+        if dir != Dir::Forward {
+            graph.entry(b).or_default().push(Edge { to: a, cost, way });
+        }
     };
-    for (si, &(a, b, way, k)) in segments.iter().enumerate() {
+    for (si, &(a, b, way, k, dir)) in segments.iter().enumerate() {
         match splits.get_mut(&si) {
-            None => link(a, b, way, k, &mut graph),
+            None => link(a, b, way, k, dir, &mut graph),
             Some(cuts) => {
                 cuts.sort_by(|x, y| x.0.total_cmp(&y.0));
                 let mut chain = vec![a];
                 chain.extend(cuts.iter().map(|c| c.1));
                 chain.push(b);
                 for pair in chain.windows(2) {
-                    link(pair[0], pair[1], way, k, &mut graph);
+                    link(pair[0], pair[1], way, k, dir, &mut graph);
                 }
             }
         }
@@ -176,7 +267,8 @@ fn shortest(graph: &HashMap<i64, Vec<Edge>>, from: i64, to: i64) -> Option<(Vec<
         if d > dist[&u] {
             continue;
         }
-        for e in &graph[&u] {
+        // A one-way stretch's far end may lead nowhere.
+        for e in graph.get(&u).into_iter().flatten() {
             let nd = d + e.cost;
             if dist.get(&e.to).is_none_or(|&old| nd < old) {
                 dist.insert(e.to, nd);
@@ -272,6 +364,84 @@ mod tests {
             r.points[0]
         );
         assert!((r.points[1].lat - 28.0065).abs() < 1e-6, "{:?}", r.points[1]);
+    }
+
+    /// A motorway's two carriageways, 15 m apart: the east one runs north, the west one south.
+    /// Clicks a little nearer the east one, for a stage heading south, take the west one and stay
+    /// on it, instead of going north and turning at the junctions.
+    #[test]
+    fn a_stage_keeps_to_the_carriageway_that_runs_its_way() {
+        let mut nodes = HashMap::new();
+        for k in 0..=10 {
+            let lat = 28.0 + k as f64 * 0.001;
+            nodes.insert(100 + k, LatLon::new(lat, -16.0)); // west, southbound
+            nodes.insert(200 + k, LatLon::new(lat, -16.0 + 0.000153)); // east, northbound (15 m)
+        }
+        let west: Vec<i64> = (0..=10).rev().map(|k| 100 + k).collect();
+        let east: Vec<i64> = (0..=10).map(|k| 200 + k).collect();
+        // Junctions at both ends joining the carriageways.
+        let d = RoadData {
+            nodes,
+            ways: vec![
+                Way {
+                    id: 1,
+                    nodes: west,
+                    tags: HashMap::from([("highway".into(), "motorway".into()), ("oneway".into(), "yes".into())]),
+                },
+                way(2, &east, "motorway"),
+                way(3, &[100, 200], "tertiary"),
+                way(4, &[110, 210], "tertiary"),
+            ],
+        };
+        let click = |lat: f64| LatLon::new(lat, -16.0 + 0.0001); // 10 m from west, 5 m from east
+        let r = plan(&d, &[click(28.0085), click(28.0015)], 50.0).unwrap();
+        assert!(r.segment_way.iter().all(|&w| w == 0), "{:?}", r.segment_way);
+        assert!(
+            r.points.iter().all(|p| (p.lon + 16.0).abs() < 1e-9),
+            "left the west carriageway"
+        );
+        assert!((r.points[0].lat - 28.0085).abs() < 1e-6 && (r.points.last().unwrap().lat - 28.0015).abs() < 1e-6);
+    }
+
+    /// A stage starting at a T-junction starts on the road it runs along, not on the side road
+    /// whose end is a little nearer.
+    #[test]
+    fn at_a_junction_the_road_the_stage_follows_wins() {
+        let nodes = HashMap::from([
+            (1, LatLon::new(28.0, -16.0)),
+            (2, LatLon::new(28.002, -16.0)),
+            (3, LatLon::new(28.0, -16.002)),
+        ]);
+        let d = RoadData {
+            nodes,
+            // 1-2 runs north; 3-1 comes in from the west and ends at the junction.
+            ways: vec![way(10, &[1, 2], "secondary"), way(11, &[3, 1], "residential")],
+        };
+        // Just west of the junction, nearer the side road's last metres than the main road.
+        let r = plan(
+            &d,
+            &[LatLon::new(28.00001, -16.00002), LatLon::new(28.002, -16.0)],
+            50.0,
+        )
+        .unwrap();
+        assert_eq!(r.segment_way, vec![0], "{:?}", r.points);
+    }
+
+    /// A one-way slip road that ends nowhere is a dead end, not a crash.
+    #[test]
+    fn a_one_way_dead_end_is_not_a_crash() {
+        let nodes = HashMap::from([
+            (1, LatLon::new(28.0, -16.0)),
+            (2, LatLon::new(28.001, -16.0)),
+            (3, LatLon::new(28.002, -16.0)),
+            (4, LatLon::new(28.001, -15.999)),
+        ]);
+        let d = RoadData {
+            nodes,
+            ways: vec![way(1, &[1, 2, 3], "tertiary"), way(2, &[2, 4], "motorway_link")],
+        };
+        let r = plan(&d, &[LatLon::new(28.0, -16.0), LatLon::new(28.002, -16.0)], 50.0).unwrap();
+        assert_eq!(r.segment_way, vec![0, 0]);
     }
 
     #[test]
