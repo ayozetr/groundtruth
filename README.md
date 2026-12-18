@@ -102,6 +102,10 @@ cargo test --workspace
 Set `GT_TEST_DEM` to a Copernicus tile (`Copernicus_DSM_COG_10_N28_00_W017_00_DEM.tif`) to also
 check real DEM reading against Teide's summit.
 
+## Documentation
+
+- [`docs/research/`](docs/research/): Assetto Corsa Rally, AC EVO, the AC SDK.
+
 ## Licence
 
 GPL-3.0-or-later. See `LICENSE`, and `THIRD_PARTY_NOTICES.md` for the format references and the
