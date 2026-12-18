@@ -41,6 +41,8 @@ pub struct Mesh {
     pub image: Option<usize>,
     /// Beyond this distance from the camera the mesh isn't drawn; `None` always draws it.
     pub view_distance: Option<f32>,
+    /// A look within the kind, for exporters that offer several (building facades: 0, 1, 2).
+    pub style: u8,
 }
 
 impl Mesh {
@@ -57,6 +59,7 @@ impl Mesh {
             cast_shadows: true,
             image: None,
             view_distance: None,
+            style: 0,
         }
     }
 

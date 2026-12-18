@@ -28,7 +28,8 @@ attribution each one carries.
   solid trunk.
 - Buildings out to 150 m: in Spain from the Catastro, each part raised to its own floor count;
   elsewhere from OSM (`building:levels` or `height` where mapped, else a default by kind). 3 m a
-  floor, standing on the terrain, window-bay facade, flat roof, solid walls in AC. Buildings
+  floor, standing on the terrain, a window-bay facade in one of three colours (whitewash, cream,
+  ochre), flat roof, solid walls in AC. Buildings
   touching the road or its verges are left out.
 - TV replay cameras every ~220 m: beside the road on the outside of the bends, 3.5 m up, aimed
   back at the oncoming cars, kept out of buildings and trees.

@@ -26,16 +26,30 @@ fn kind_name(k: Kind) -> &'static str {
     }
 }
 
-/// Flat-colour materials: one per kind, and per surface for roads.
-const KINDS: [(Kind, Surface, &str, [f32; 4]); 8] = [
-    (Kind::Road, Surface::Asphalt, "road", [0.28, 0.28, 0.29, 1.0]),
-    (Kind::Verge, Surface::Asphalt, "verge", [0.29, 0.41, 0.18, 1.0]),
-    (Kind::Terrain, Surface::Asphalt, "terrain", [0.38, 0.40, 0.24, 1.0]),
-    (Kind::Wall, Surface::Asphalt, "wall", [0.8, 0.2, 0.2, 0.3]),
-    (Kind::Road, Surface::Gravel, "gravel_road", [0.50, 0.46, 0.40, 1.0]),
-    (Kind::Road, Surface::Dirt, "dirt_road", [0.42, 0.34, 0.24, 1.0]),
-    (Kind::Building, Surface::Asphalt, "building", [0.86, 0.83, 0.77, 1.0]),
-    (Kind::Roof, Surface::Asphalt, "roof", [0.50, 0.48, 0.45, 1.0]),
+/// Flat-colour materials: one per kind, per surface for roads, per style for building walls.
+const KINDS: [(Kind, Surface, u8, &str, [f32; 4]); 10] = [
+    (Kind::Road, Surface::Asphalt, 0, "road", [0.28, 0.28, 0.29, 1.0]),
+    (Kind::Verge, Surface::Asphalt, 0, "verge", [0.29, 0.41, 0.18, 1.0]),
+    (Kind::Terrain, Surface::Asphalt, 0, "terrain", [0.38, 0.40, 0.24, 1.0]),
+    (Kind::Wall, Surface::Asphalt, 0, "wall", [0.8, 0.2, 0.2, 0.3]),
+    (Kind::Road, Surface::Gravel, 0, "gravel_road", [0.50, 0.46, 0.40, 1.0]),
+    (Kind::Road, Surface::Dirt, 0, "dirt_road", [0.42, 0.34, 0.24, 1.0]),
+    (Kind::Building, Surface::Asphalt, 0, "building", [0.86, 0.83, 0.77, 1.0]),
+    (Kind::Roof, Surface::Asphalt, 0, "roof", [0.50, 0.48, 0.45, 1.0]),
+    (
+        Kind::Building,
+        Surface::Asphalt,
+        1,
+        "building_cream",
+        [0.84, 0.77, 0.63, 1.0],
+    ),
+    (
+        Kind::Building,
+        Surface::Asphalt,
+        2,
+        "building_ochre",
+        [0.78, 0.63, 0.43, 1.0],
+    ),
 ];
 
 fn material_of(m: &Mesh) -> usize {
@@ -44,9 +58,10 @@ fn material_of(m: &Mesh) -> usize {
     } else {
         Surface::Asphalt
     };
+    let style = if m.kind == Kind::Building { m.style } else { 0 };
     KINDS
         .iter()
-        .position(|(k, s, _, _)| *k == m.kind && *s == surface)
+        .position(|(k, s, st, _, _)| *k == m.kind && *s == surface && *st == style)
         .expect("every kind has a material")
 }
 
@@ -154,7 +169,7 @@ pub fn glb(track: &Track) -> Vec<u8> {
     }
     let mut materials: Vec<Value> = KINDS
         .iter()
-        .map(|(_, _, name, c)| {
+        .map(|(_, _, _, name, c)| {
             let mut m = json!({"name": name, "pbrMetallicRoughness": {"baseColorFactor": c, "metallicFactor": 0.0, "roughnessFactor": 0.9}});
             if c[3] < 1.0 {
                 m["alphaMode"] = json!("BLEND");

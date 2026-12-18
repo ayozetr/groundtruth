@@ -20,6 +20,8 @@ const SINK_M: f64 = 0.5;
 /// Facade textures repeat every this many metres across (one window bay) and up (one floor).
 const BAY_M: f64 = 3.0;
 const CELL_M: f64 = 250.0;
+/// Facade looks buildings are spread over.
+pub const FACADE_STYLES: u8 = 3;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Footprint {
@@ -119,27 +121,32 @@ pub fn keep_off_road(p: &Profile, footprints: Vec<Footprint>, reach: f64, cleara
 /// `building_walls_###` and `building_roof_###` meshes, grouped by 250 m squares. `ground(e, n)` is
 /// the ground height (absolute); heights are written less `h_ref`.
 pub fn building_meshes(footprints: &[Footprint], h_ref: f64, ground: impl Fn(f64, f64) -> f64) -> Vec<Mesh> {
-    let mut cells: HashMap<(i64, i64), Vec<&Footprint>> = HashMap::new();
+    // Grouped by square and facade style; the style is a stable hash of the footprint's first corner.
+    let mut cells: HashMap<(i64, i64, u8), Vec<&Footprint>> = HashMap::new();
     for f in footprints {
         let (e, n) = f.ring[0];
+        let h =
+            ((e * 10.0).round() as i64).wrapping_mul(73_856_093) ^ ((n * 10.0).round() as i64).wrapping_mul(19_349_663);
+        let style = h.rem_euclid(FACADE_STYLES as i64) as u8;
         cells
-            .entry(((e / CELL_M).floor() as i64, (n / CELL_M).floor() as i64))
+            .entry(((e / CELL_M).floor() as i64, (n / CELL_M).floor() as i64, style))
             .or_default()
             .push(f);
     }
     let mut keys: Vec<_> = cells.keys().copied().collect();
     keys.sort();
     let mut out: Vec<Mesh> = Vec::new();
-    let new_pair = |out: &Vec<Mesh>| {
+    let new_pair = |out: &Vec<Mesh>, style: u8| {
         let k = out.len() / 2;
         let mut walls = Mesh::new(format!("building_walls_{k:03}"), Kind::Building);
+        walls.style = style;
         let mut roof = Mesh::new(format!("building_roof_{k:03}"), Kind::Roof);
         walls.cast_shadows = true;
         roof.cast_shadows = true;
         (walls, roof)
     };
     for key in keys {
-        let (mut walls, mut roof) = new_pair(&out);
+        let (mut walls, mut roof) = new_pair(&out, key.2);
         for f in &cells[&key] {
             let mut ring = f.ring.clone();
             if signed_area(&ring) < 0.0 {
@@ -152,7 +159,7 @@ pub fn building_meshes(footprints: &[Footprint], h_ref: f64, ground: impl Fn(f64
             {
                 out.push(walls);
                 out.push(roof);
-                (walls, roof) = new_pair(&out);
+                (walls, roof) = new_pair(&out, key.2);
             }
             let heights: Vec<f64> = ring.iter().map(|&(e, n)| ground(e, n)).collect();
             let low = heights.iter().cloned().fold(f64::MAX, f64::min) - SINK_M - h_ref;
@@ -237,6 +244,7 @@ mod tests {
             assert!(out > 0.0, "wall normal {n:?} at {p:?} points in");
         }
         assert!(walls.positions.iter().map(|p| p[2]).fold(f32::MAX, f32::min) < -0.49);
+        assert!(walls.style < FACADE_STYLES);
     }
 
     #[test]

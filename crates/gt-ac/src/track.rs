@@ -50,7 +50,10 @@ fn ac_name(m: &Mesh, counters: &mut HashMap<Kind, usize>) -> (String, String) {
         // No leading digit: visual only, cars pass through.
         Kind::Tree => (format!("TREES_{k:03}"), "tree"),
         // WALL with a leading digit: solid, like the end walls.
-        Kind::Building => (format!("1WALL_BUILDING_{k:03}"), "facade"),
+        Kind::Building => (
+            format!("1WALL_BUILDING_{k:03}"),
+            ["facade_0", "facade_1", "facade_2"][m.style as usize % 3],
+        ),
         Kind::Roof => (format!("ROOF_{k:03}"), "roof"),
         Kind::Wall => (
             format!("1WALL_{}", m.name.trim_start_matches("wall_").to_ascii_uppercase()),
@@ -83,7 +86,18 @@ fn materials(images: &[gt_mesh::Image]) -> (Vec<(String, Vec<u8>)>, Vec<Material
         ),
         ("dirt_road.dds".to_string(), dds::encode_dxt1(&textures::dirt_road())),
         ("pine.dds".to_string(), dds::encode_dxt1(&gt_track::sprites::pine())),
-        ("facade.dds".to_string(), dds::encode_dxt1(&textures::facade())),
+        (
+            "facade_0.dds".to_string(),
+            dds::encode_dxt1(&textures::facade(textures::FACADE_COLOURS[0])),
+        ),
+        (
+            "facade_1.dds".to_string(),
+            dds::encode_dxt1(&textures::facade(textures::FACADE_COLOURS[1])),
+        ),
+        (
+            "facade_2.dds".to_string(),
+            dds::encode_dxt1(&textures::facade(textures::FACADE_COLOURS[2])),
+        ),
         ("roof.dds".to_string(), dds::encode_dxt1(&textures::roof())),
     ];
     let mut materials = vec![
@@ -93,7 +107,9 @@ fn materials(images: &[gt_mesh::Image]) -> (Vec<(String, Vec<u8>)>, Vec<Material
         Material::per_pixel("gravel", "gravel_road.dds", 0.36, 0.44, 0.02, 15.0),
         Material::per_pixel("dirt", "dirt_road.dds", 0.36, 0.44, 0.01, 15.0),
         Material::tree("tree", "pine.dds"),
-        Material::per_pixel("facade", "facade.dds", 0.4, 0.5, 0.04, 10.0),
+        Material::per_pixel("facade_0", "facade_0.dds", 0.4, 0.5, 0.04, 10.0),
+        Material::per_pixel("facade_1", "facade_1.dds", 0.4, 0.5, 0.04, 10.0),
+        Material::per_pixel("facade_2", "facade_2.dds", 0.4, 0.5, 0.04, 10.0),
         Material::per_pixel("roof", "roof.dds", 0.4, 0.5, 0.02, 10.0),
     ];
     for (i, img) in images.iter().enumerate() {

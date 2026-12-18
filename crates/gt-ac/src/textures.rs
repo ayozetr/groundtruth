@@ -100,16 +100,19 @@ pub fn dirt_road() -> Image {
     unsealed([108.0, 86.0, 62.0], 51, true)
 }
 
-/// One bay of a rendered, whitewashed facade, 3 m across and one 3 m floor up: plaster with a
-/// window (dark glass in a frame, a sill below) in the upper part, and grime near the ground line.
-pub fn facade() -> Image {
+/// Facade plaster colours: whitewash, cream, ochre.
+pub const FACADE_COLOURS: [[f32; 3]; 3] = [[226.0, 220.0, 206.0], [222.0, 204.0, 168.0], [204.0, 166.0, 112.0]];
+
+/// One bay of a rendered facade, 3 m across and one 3 m floor up: plaster of the given colour with
+/// a window (dark glass in a frame, a sill below) in the upper part.
+pub fn facade(plaster: [f32; 3]) -> Image {
     let s = 256u32;
     let mut img = Image::new(s, s);
     for y in 0..s {
         for x in 0..s {
             let (u, v) = ((x as f32 + 0.5) / s as f32, (y as f32 + 0.5) / s as f32);
             let grain = fbm(u, v, 8, 61);
-            let mut c = shade([226.0, 220.0, 206.0], 0.9 + 0.12 * grain);
+            let mut c = shade(plaster, 0.9 + 0.12 * grain);
             // Window: 1.2 m wide, 1.3 m tall, its top 0.5 m below the floor above.
             let (wx, wy0, wy1) = ((u - 0.5).abs(), 0.17, 0.6);
             if wx < 0.2 + 0.02 && v > wy0 - 0.02 && v < wy1 + 0.02 {
