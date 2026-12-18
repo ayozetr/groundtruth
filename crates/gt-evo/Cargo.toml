@@ -1,0 +1,13 @@
+[package]
+name = "gt-evo"
+description = "Assetto Corsa EVO export: its .kspkg packages and track files"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+anyhow = "1.0.105"
+
+[lints]
+workspace = true
