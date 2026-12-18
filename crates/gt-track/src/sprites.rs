@@ -60,6 +60,6 @@ mod tests {
         assert_eq!(p.get(128, 500)[3], 255, "trunk");
         assert_eq!(p.get(2, 2)[3], 0, "corner");
         assert_eq!(p.get(10, 505)[3], 0, "beside the trunk");
-        assert!(p.rgba.chunks_exact(4).all(|px| px[3] == 0 || px[3] == 255));
+        assert!(p.rgba.as_chunks::<4>().0.iter().all(|px| px[3] == 0 || px[3] == 255));
     }
 }

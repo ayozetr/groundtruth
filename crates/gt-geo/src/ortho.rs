@@ -94,6 +94,6 @@ mod tests {
         };
         let p = decode_jpeg(&std::fs::read(path).unwrap()).unwrap();
         assert_eq!((p.width, p.height), (512, 512));
-        assert!(p.rgba.chunks_exact(4).all(|px| px[3] == 255));
+        assert!(p.rgba.as_chunks::<4>().0.iter().all(|px| px[3] == 255));
     }
 }

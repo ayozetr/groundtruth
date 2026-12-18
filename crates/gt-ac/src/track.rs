@@ -275,7 +275,7 @@ pub fn validate(dir: &Path, id: &str) -> Result<Vec<String>> {
     // Height of the road surface under (x, z), if any road triangle covers it.
     let road_under = |x: f32, z: f32| -> Option<f32> {
         for n in &roads {
-            for t in n.indices.chunks_exact(3) {
+            for t in n.indices.as_chunks::<3>().0.iter() {
                 let [a, b, c] = [t[0], t[1], t[2]].map(|i| n.positions[i as usize]);
                 let d = (b[0] - a[0]) * (c[2] - a[2]) - (c[0] - a[0]) * (b[2] - a[2]);
                 if d.abs() < 1e-9 {

@@ -78,7 +78,7 @@ pub fn encode_bgra(img: &Image) -> Vec<u8> {
         },
     );
     for l in &levels {
-        for px in l.rgba.chunks_exact(4) {
+        for px in l.rgba.as_chunks::<4>().0.iter() {
             out.extend_from_slice(&[px[2], px[1], px[0], px[3]]);
         }
     }

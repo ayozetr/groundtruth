@@ -75,7 +75,7 @@ pub fn parse(body: &[u8]) -> Result<Vec<Part>> {
             continue;
         };
         let nums: Vec<f64> = pos.split_whitespace().filter_map(|v| v.parse().ok()).collect();
-        let mut outline: Vec<LatLon> = nums.chunks_exact(2).map(|c| LatLon::new(c[0], c[1])).collect();
+        let mut outline: Vec<LatLon> = nums.as_chunks::<2>().0.iter().map(|c| LatLon::new(c[0], c[1])).collect();
         if outline.len() > 1 && outline.first() == outline.last() {
             outline.pop();
         }

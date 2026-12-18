@@ -308,7 +308,7 @@ pub fn ui_images(xz: &[(f64, f64)]) -> Result<(Vec<u8>, Vec<u8>)> {
     let mut outline = Image::new(365, 365);
     draw_line(&mut outline, &fit(xz, (365, 365), 12.0), 6.0, [255, 255, 255, 255]);
     let mut preview = Image::new(355, 200);
-    for px in preview.rgba.chunks_exact_mut(4) {
+    for px in preview.rgba.as_chunks_mut::<4>().0.iter_mut() {
         px.copy_from_slice(&[38, 44, 40, 255]);
     }
     let pts = fit(xz, (355, 200), 14.0);
