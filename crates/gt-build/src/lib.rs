@@ -370,11 +370,42 @@ fn geojson(r: &route::Route, names: &[String]) -> String {
 /// Builds the track `o` describes, reporting each step to `progress`. Returns the AC folder when
 /// the AC format was asked for.
 pub fn generate(o: &Options, progress: &mut dyn FnMut(Event)) -> Result<Option<PathBuf>> {
+    let planned = plan(o, progress)?;
+    build(o, planned, progress)
+}
+
+/// A route found and measured, before any geometry is made: enough to review the stage (its line,
+/// heights, bends and surfaces) and then to build it.
+pub struct Plan {
+    client: Client,
+    route: route::Route,
+    /// The names of the roads it follows, in order.
+    pub names: Vec<String>,
+    pub frame: LocalFrame,
+    elevation: Elevation,
+    pub profile: Profile,
+    /// The height the track's coordinates are measured from: the start's.
+    pub h_ref: f64,
+    pub unsealed_m: f64,
+    started: Instant,
+}
+
+impl Plan {
+    /// The route's points, start to finish.
+    pub fn points(&self) -> &[LatLon] {
+        &self.route.points
+    }
+}
+
+/// Finds the route through `o.waypoints` and its heights: the part of the build that is quick
+/// enough to redo whenever a waypoint moves.
+pub fn plan(o: &Options, progress: &mut dyn FnMut(Event)) -> Result<Plan> {
     macro_rules! say {
         ($stage:ident, $($arg:tt)+) => {
             progress(Event { stage: Stage::$stage, text: format!($($arg)+), step: None })
         };
     }
+    #[allow(unused_macros)]
     macro_rules! tick {
         ($stage:ident, $k:expr, $n:expr, $($arg:tt)+) => {
             progress(Event { stage: Stage::$stage, text: format!($($arg)+), step: Some(($k, $n)) })
@@ -486,6 +517,43 @@ pub fn generate(o: &Options, progress: &mut dyn FnMut(Event)) -> Result<Option<P
         .map(|k| 1.0 / k.abs().max(1e-6))
         .fold(f64::MAX, f64::min);
     say!(Route, "tightest bend radius {tightest:.0} m");
+    Ok(Plan {
+        client,
+        route: r,
+        names,
+        frame,
+        elevation,
+        profile: p,
+        h_ref,
+        unsealed_m,
+        started: t0,
+    })
+}
+
+/// Makes the geometry for a planned route and writes each format `o` asks for.
+pub fn build(o: &Options, plan: Plan, progress: &mut dyn FnMut(Event)) -> Result<Option<PathBuf>> {
+    macro_rules! say {
+        ($stage:ident, $($arg:tt)+) => {
+            progress(Event { stage: Stage::$stage, text: format!($($arg)+), step: None })
+        };
+    }
+    macro_rules! tick {
+        ($stage:ident, $k:expr, $n:expr, $($arg:tt)+) => {
+            progress(Event { stage: Stage::$stage, text: format!($($arg)+), step: Some(($k, $n)) })
+        };
+    }
+    let Plan {
+        client,
+        route: r,
+        names,
+        frame,
+        elevation,
+        profile: p,
+        h_ref,
+        unsealed_m,
+        started: t0,
+    } = plan;
+    let height = |e: f64, n: f64| elevation.height(frame.to_latlon(e, n));
 
     let mut meshes = road::road_meshes(&p, h_ref);
     meshes.extend(road::end_walls(&p, h_ref));
