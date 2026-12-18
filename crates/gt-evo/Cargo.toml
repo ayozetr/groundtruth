@@ -8,6 +8,17 @@ rust-version.workspace = true
 
 [dependencies]
 anyhow = "1.0.105"
+gt-ac = { path = "../gt-ac" }
+gt-mesh = { path = "../gt-mesh" }
+gt-track = { path = "../gt-track" }
+serde = { version = "1.0.230", features = ["derive"] }
+prost = "0.14.6"
+prost-types = "0.14.6"
+prost-reflect = { version = "0.16.5", features = ["serde"] }
+serde_json = "1.0.157"
+
+[dev-dependencies]
+prost-reflect = "0.16.5"
 
 [lints]
 workspace = true

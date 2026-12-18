@@ -99,9 +99,45 @@ Much of this maps onto the neutral track: layout splines, AI line, grid, hot-lap
 lines (gates), TV cameras. A point-to-point stage has no pit lane; what the game needs instead
 is the next thing to learn.
 
+### What we learnt from the game's own files (2026-12-18)
+
+Read with the schemas from the SDK editor (2,342 messages):
+
+- **Registry.** `system\tracks.table` (track: name, folders, scene, `.track`, nation, coordinates),
+  `system\track_containers.table` (one row per event: layout, flags such as `is_base_layout`,
+  `is_time_attack`, `is_hotlap`, `is_instant_race`, `is_a_to_b`, and the container scenes the
+  event adds) and `system\track_layouts.table` (per layout: low-drag sections, rolling start).
+- **`.track`** is small: altitude and dynamic-track grip.
+- **Main scene**: static-mesh actors (mesh path, `surface_id`, a collider), one surface-definition
+  actor (grip, rain, vibration and a surface type per id), track info, a macro irradiance volume,
+  probes, lights, decals, and container actors pointing at the other scenes.
+- **Layout scene**: spline actors named `track_limits_left`, `track_limits_right`,
+  `track_center_spline` and `ideal_line` (the game looks them up by name).
+- **Timing**: zone actors whose geometry is a thin quad across the road; a `timelines` instance
+  makes them timing lines. An `a_to_b` instance (`Start_A`, `Finish_B`) makes them the start and
+  finish of an A-to-B event, as the game's own academy events do.
+- **Spawn points**: starting-position actors with types (Grid, Pit, Box, OnTrack) and slots.
+  Headings are rotations about y of atan2(x, z) of the forward vector, in degrees.
+- **AI line**: `AISplineData`, points with lengths and a payload per point (speed, radius, sides,
+  walls, forward vector, gas, brake, grade).
+- **Meshes**: `MeshData` with LODs of flat float arrays (positions, normals, tangents with
+  handedness, colours, two UV sets) and batches naming a material. Axes as AC's (x east, y up,
+  z south), counter-clockwise from the front.
+- **Materials**: a track's materials usually stand on a shared one
+  (`baseMaterialPath` in `content\tracks\common_assets\materials`) with a few overrides. Several
+  shared ones (`asphalt_old`, `grass`, `sand`) are `UberBiplanarMaterial`: projected in world space,
+  so they need no UVs of ours. The `TerrainNew` ones belong to terrain actors, not meshes.
+- **Shared props**: the game has metal guardrails (4.3 m sections and posts), a stone wall (4.4 m),
+  Aleppo and stone pines, palms, rocks and a rally start kit (inflatable arch, lights, marshals) in
+  `common_assets`, which a track can place as instances without copying them.
+
 ### Plan
 
 1. Done: `gt-evo` reads and writes `.kspkg`, tested on our own packages and on `sdk.kspkg`.
-2. Schemas from the installed SDK at run time; messages encoded dynamically.
-3. Study one official track's files with those schemas.
-4. Write ours: geometry, surfaces, splines, grid, gates, AI line, registry; install into `mods`.
+2. Done: schemas from the installed SDK at run time; messages built from JSON and checked against
+   them.
+3. Done: one official track's files studied with those schemas.
+4. Done, untested in game: `--format evo` writes geometry, surfaces, splines, spawn points,
+   timing and A-to-B lines, AI line and registry rows, and `--install` puts them in `mods`.
+5. Next: a test in the game; then the game's own guardrails, walls and pines as instances, and
+   orthophotos (needs the `.texture` + `.texturemips` writer).

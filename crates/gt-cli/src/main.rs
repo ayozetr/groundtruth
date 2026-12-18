@@ -45,7 +45,8 @@ enum Command {
         /// Where the track folder is written (inside it, a folder named after the id).
         #[arg(long, default_value = "tracks")]
         out: PathBuf,
-        /// Also copy the track into Assetto Corsa's content/tracks.
+        /// Also install the track: into Assetto Corsa's content/tracks (ac), into EVO's mods
+        /// folder and its menus (evo).
         #[arg(long)]
         install: bool,
         /// Assetto Corsa's install folder, if it isn't found automatically.
@@ -54,7 +55,8 @@ enum Command {
         /// Download cache. Defaults to the user cache folder.
         #[arg(long)]
         cache: Option<PathBuf>,
-        /// Formats to write, comma-separated: ac (Assetto Corsa), gltf (neutral glTF + JSON).
+        /// Formats to write, comma-separated: ac (Assetto Corsa), gltf (neutral glTF + JSON), evo
+        /// (Assetto Corsa EVO mod package; needs EVO installed).
         #[arg(long, value_delimiter = ',', default_value = "ac")]
         format: Vec<gt_build::Format>,
         /// Elevation source: auto (IGN MDT05 in Spain, else Copernicus), copernicus, mdt05.
@@ -186,7 +188,7 @@ fn main() -> Result<()> {
                     reach,
                     out,
                     cache: cache.unwrap_or_else(gt_geo::http::Client::default_cache_dir),
-                    formats: format,
+                    formats: format.clone(),
                     elevation,
                     ortho,
                     ortho_res,
@@ -203,11 +205,11 @@ fn main() -> Result<()> {
                     },
                     racing_line: ai_line == AiLine::Racing,
                     cancel: None,
+                    install_evo: install && format.contains(&gt_build::Format::Evo),
                 },
                 &mut print_event,
             )?;
-            if install {
-                let dir = dir.ok_or_else(|| anyhow::anyhow!("--install needs the ac format"))?;
+            if install && let Some(dir) = dir {
                 let dest = gt_ac::install::install(&dir, &ac_dir(ac)?)?;
                 println!("installed in {}", dest.display());
             }

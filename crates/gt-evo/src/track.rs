@@ -1,0 +1,737 @@
+//! A neutral track as an EVO track package: meshes, a main scene, layouts (splines, spawn points,
+//! timing and A-to-B lines, AI line) and the rows that list it in the game's menus.
+//!
+//! Every file is a Protobuf message built from JSON against the schemas of the user's own SDK, so
+//! a misspelt field is an error here, not a silent hole in the game. Looks come from the game's own
+//! shared materials (world-projected, so our UVs don't matter); nothing of the game is copied.
+//! See `docs/research/ac-evo.md`.
+
+use crate::schema::Schemas;
+use anyhow::{Context, Result};
+use gt_mesh::{Kind, Mesh, Surface};
+use gt_track::{Pose, Track, Variant};
+use serde_json::{Value, json};
+
+/// EVO's axes, as AC's: x = east, y = up, z = -north (a rotation, so winding holds).
+pub fn axes(p: [f32; 3]) -> [f32; 3] {
+    [p[0], p[2], -p[1]]
+}
+
+/// A stable 64-bit id for an actor, from what it is.
+pub fn guid(seed: &str) -> String {
+    fnv(seed).to_string()
+}
+
+fn fnv(seed: &str) -> u64 {
+    let mut h: u64 = 0xCBF2_9CE4_8422_2325;
+    for b in seed.bytes() {
+        h ^= b as u64;
+        h = h.wrapping_mul(0x100_0000_01B3);
+    }
+    h
+}
+
+/// The game's shared materials our materials stand on, with their material type.
+const ASPHALT: (&str, &str) = ("asphalt_old", "UberBiplanarMaterial");
+const GRASS: (&str, &str) = ("grass", "UberBiplanarMaterial");
+const SAND: (&str, &str) = ("sand", "UberBiplanarMaterial");
+
+/// Our surfaces: id, then the fields of the game's surface definition, modelled on its own tracks'.
+fn surfaces() -> Value {
+    json!([
+        { "surfaceId": "wall", "collisionCategory": "ColliderCategoryWall" },
+        { "surfaceId": "tarmac", "collisionCategory": "ColliderCategorySurface", "gripMod": 0.98,
+          "isValidTrack": true, "frictionRain": -1.0, "wearMult": 1.0 },
+        { "surfaceId": "gravel", "collisionCategory": "ColliderCategorySurface", "gripMod": 0.86,
+          "isValidTrack": true, "surface_type": "SurfaceType_Sand", "dirtAdditiveK": 1.0, "damping": 0.05,
+          "sinHeight": 0.02, "sinLength": 0.4, "vibrationGain": 0.1, "vibrationLength": 0.6,
+          "frictionRain": -1.0, "frictionRainGamma": 1.0, "wearMult": 1.3 },
+        { "surfaceId": "dirt", "collisionCategory": "ColliderCategorySurface", "gripMod": 0.8,
+          "isValidTrack": true, "surface_type": "SurfaceType_Sand", "dirtAdditiveK": 1.0, "damping": 0.1,
+          "sinHeight": 0.03, "sinLength": 0.4, "vibrationGain": 0.1, "vibrationLength": 0.6,
+          "frictionRain": -1.0, "frictionRainGamma": 1.0, "wearMult": 1.5 },
+        { "surfaceId": "grass", "collisionCategory": "ColliderCategorySurface", "gripMod": 0.55,
+          "isValidTrack": true, "surface_type": "SurfaceType_Grass", "dirtAdditiveK": 1.0,
+          "sinHeight": 0.03, "sinLength": 0.5, "vibrationGain": 0.1, "vibrationLength": 0.6,
+          "frictionRain": 0.55, "frictionRainGamma": 1.0, "wearMult": 0.8 },
+    ])
+}
+
+/// How a mesh kind goes into the game: material, surface (none: not solid), and whether it shows.
+fn look(m: &Mesh) -> Option<(&'static (&'static str, &'static str), Option<&'static str>, bool)> {
+    Some(match m.kind {
+        Kind::Road => match m.surface {
+            Surface::Asphalt => (&ASPHALT, Some("tarmac"), true),
+            Surface::Gravel => (&SAND, Some("gravel"), true),
+            Surface::Dirt => (&SAND, Some("dirt"), true),
+        },
+        Kind::Verge | Kind::Terrain => (&GRASS, Some("grass"), true),
+        Kind::Wall => (&SAND, Some("wall"), false),
+        // Solid for now, unseen: the game's own guardrails and walls will stand in for the looks.
+        Kind::Barrier => (&SAND, Some("wall"), false),
+        Kind::Building => (&SAND, Some("wall"), true),
+        Kind::Roof => (&SAND, None, true),
+        // Our tree sprites need a texture of their own: the game's trees will stand in.
+        Kind::Tree => return None,
+    })
+}
+
+/// A package's files and what lists it in the game.
+pub struct Package {
+    pub id: String,
+    pub files: Vec<(String, Vec<u8>)>,
+    pub registration: Registration,
+}
+
+/// What the registry needs of one track, kept beside its package so the registry can be rebuilt
+/// from every installed track.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct Registration {
+    pub id: String,
+    pub name: String,
+    pub nation: String,
+    pub lat: f64,
+    pub lon: f64,
+    pub layouts: Vec<LayoutRegistration>,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct LayoutRegistration {
+    /// As shown in menus: Forward, Reverse.
+    pub name: String,
+    /// The file stem: forward, reverse.
+    pub stem: String,
+    pub length_m: i32,
+    pub grid: i32,
+}
+
+fn root(id: &str) -> String {
+    format!("content\\tracks\\{id}")
+}
+
+/// Three-letter country code the game shows; the country as named in OSM, in a few languages.
+pub fn nation(country: &str) -> String {
+    let c = country.to_lowercase();
+    let known = [
+        (["spain", "españa", "espanya"].as_slice(), "ESP"),
+        (&["portugal"], "PRT"),
+        (&["france"], "FRA"),
+        (&["italy", "italia"], "ITA"),
+        (&["germany", "deutschland"], "DEU"),
+        (&["united kingdom", "uk"], "GBR"),
+        (&["united states", "usa"], "USA"),
+        (&["austria", "österreich"], "AUT"),
+        (&["switzerland", "schweiz", "suisse"], "CHE"),
+        (&["andorra"], "AND"),
+    ];
+    for (names, code) in known {
+        if names.contains(&c.as_str()) {
+            return code.into();
+        }
+    }
+    let code: String = country.chars().filter(|c| c.is_ascii_alphabetic()).take(3).collect();
+    if code.len() == 3 {
+        code.to_uppercase()
+    } else {
+        String::new()
+    }
+}
+
+/// The country code from the name, else from where the track is (rough boxes, for the countries
+/// the data sources serve best), else the game's own default for its internal scenes.
+pub fn nation_of(country: &str, lat: f64, lon: f64) -> String {
+    let named = nation(country);
+    if !named.is_empty() {
+        return named;
+    }
+    let boxes = [
+        ("ESP", 27.5, 29.5, -18.3, -13.3), // Canary Islands
+        ("ESP", 38.6, 40.1, 1.1, 4.4),     // Balearic Islands
+        ("PRT", 36.9, 42.2, -9.6, -7.4),
+        ("ESP", 36.0, 43.8, -9.4, 3.4),
+        ("FRA", 42.3, 51.1, -4.8, 8.2),
+        ("ITA", 36.6, 47.1, 6.6, 18.6),
+        ("GBR", 49.9, 58.7, -8.2, 1.8),
+        ("DEU", 47.3, 55.1, 5.9, 15.0),
+    ];
+    boxes
+        .iter()
+        .find(|(_, la0, la1, lo0, lo1)| (*la0..=*la1).contains(&lat) && (*lo0..=*lo1).contains(&lon))
+        .map_or("ITA", |b| b.0)
+        .into()
+}
+
+fn v3(p: [f32; 3]) -> Value {
+    json!({ "x": p[0], "y": p[1], "z": p[2] })
+}
+
+/// Heading in degrees about y, as the game stores it: atan2(x, z) of the forward vector.
+fn yaw(forward_neutral: [f32; 3]) -> f32 {
+    let f = axes(forward_neutral);
+    f[0].atan2(f[2]).to_degrees()
+}
+
+fn transform(pos: [f32; 3], yaw_deg: f32) -> Value {
+    json!({ "position": v3(pos), "rotation": { "x": 0.0, "y": yaw_deg, "z": 0.0 },
+            "scale": { "x": 1.0, "y": 1.0, "z": 1.0 } })
+}
+
+fn identity() -> Value {
+    transform([0.0; 3], 0.0)
+}
+
+/// Per-vertex tangents from the UVs (w: handedness), for normal-mapped materials.
+fn tangents(m: &Mesh, pos: &[[f32; 3]], nrm: &[[f32; 3]]) -> Vec<[f32; 4]> {
+    let n = pos.len();
+    let (mut t, mut b) = (vec![[0f32; 3]; n], vec![[0f32; 3]; n]);
+    let sub = |a: [f32; 3], c: [f32; 3]| [a[0] - c[0], a[1] - c[1], a[2] - c[2]];
+    for tri in &m.triangles {
+        let [i, j, k] = tri.map(|v| v as usize);
+        let (e1, e2) = (sub(pos[j], pos[i]), sub(pos[k], pos[i]));
+        let (du1, dv1) = (m.uvs[j][0] - m.uvs[i][0], m.uvs[j][1] - m.uvs[i][1]);
+        let (du2, dv2) = (m.uvs[k][0] - m.uvs[i][0], m.uvs[k][1] - m.uvs[i][1]);
+        let det = du1 * dv2 - du2 * dv1;
+        if det.abs() < 1e-12 {
+            continue;
+        }
+        let r = 1.0 / det;
+        let tt = [0, 1, 2].map(|a| (e1[a] * dv2 - e2[a] * dv1) * r);
+        let bb = [0, 1, 2].map(|a| (e2[a] * du1 - e1[a] * du2) * r);
+        for v in [i, j, k] {
+            for a in 0..3 {
+                t[v][a] += tt[a];
+                b[v][a] += bb[a];
+            }
+        }
+    }
+    (0..n)
+        .map(|v| {
+            let nn = nrm[v];
+            let dot = |a: [f32; 3], c: [f32; 3]| a[0] * c[0] + a[1] * c[1] + a[2] * c[2];
+            // Gram-Schmidt against the normal; any perpendicular if the UVs gave nothing.
+            let mut tv = t[v];
+            let d = dot(tv, nn);
+            tv = [tv[0] - nn[0] * d, tv[1] - nn[1] * d, tv[2] - nn[2] * d];
+            let mut len = dot(tv, tv).sqrt();
+            if len < 1e-6 {
+                tv = if nn[0].abs() < 0.9 {
+                    [1.0, 0.0, 0.0]
+                } else {
+                    [0.0, 0.0, 1.0]
+                };
+                let d = dot(tv, nn);
+                tv = [tv[0] - nn[0] * d, tv[1] - nn[1] * d, tv[2] - nn[2] * d];
+                len = dot(tv, tv).sqrt().max(1e-6);
+            }
+            let tv = tv.map(|c| c / len);
+            let cross = [
+                nn[1] * tv[2] - nn[2] * tv[1],
+                nn[2] * tv[0] - nn[0] * tv[2],
+                nn[0] * tv[1] - nn[1] * tv[0],
+            ];
+            let w = if dot(cross, b[v]) < 0.0 { -1.0 } else { 1.0 };
+            [tv[0], tv[1], tv[2], w]
+        })
+        .collect()
+}
+
+/// A neutral mesh as a `MeshData`, in the game's axes, and its bounds.
+fn mesh_data(m: &Mesh, material: &str, visible: bool) -> (Value, [f32; 3], [f32; 3]) {
+    let pos: Vec<[f32; 3]> = m.positions.iter().map(|p| axes(*p)).collect();
+    let nrm: Vec<[f32; 3]> = m.normals.iter().map(|p| axes(*p)).collect();
+    let tan = tangents(m, &pos, &nrm);
+    let (mut lo, mut hi) = ([f32::MAX; 3], [f32::MIN; 3]);
+    for p in &pos {
+        for a in 0..3 {
+            lo[a] = lo[a].min(p[a]);
+            hi[a] = hi[a].max(p[a]);
+        }
+    }
+    let flat = |v: &[[f32; 3]]| v.iter().flatten().copied().collect::<Vec<f32>>();
+    let uv: Vec<f32> = m.uvs.iter().flatten().copied().collect();
+    let indices: Vec<u32> = m.triangles.iter().flatten().copied().collect();
+    let lod = json!({
+        "castShadows": m.cast_shadows && visible,
+        "batches": [{ "name": m.name, "startIndex": 0, "indexCount": indices.len(), "material": material }],
+        "positions": flat(&pos),
+        "normals": flat(&nrm),
+        "tangents": tan.iter().flatten().copied().collect::<Vec<f32>>(),
+        // White: no baked occlusion.
+        "colors": vec![1.0f32; pos.len() * 4],
+        "texcoords": uv,
+        "texcoords1": uv,
+        "indices": indices,
+        "boundsMin": v3(lo),
+        "boundsMax": v3(hi),
+    });
+    let mut data = json!({
+        "isVisible": visible,
+        "isRenderable": visible,
+        "lods": [lod],
+        "boundsMin": v3(lo),
+        "boundsMax": v3(hi),
+        "useFullPrecisionUvs": true,
+    });
+    if let Some(d) = m.view_distance {
+        data["lodOut"] = json!(d);
+    }
+    if m.kind == Kind::Road {
+        data["type"] = json!("MeshType_Road");
+    }
+    (data, lo, hi)
+}
+
+fn actor(name: &str, seed: &str, tags: &[&str], transform: Value, actor: Value) -> Value {
+    json!({
+        "name": name, "enabled": true, "tags": tags, "transform": transform,
+        "guid": guid(seed), "bounds": { "activeDistance": 250.0 }, "actor": actor,
+    })
+}
+
+/// A spline actor through `points` (game axes).
+fn spline(id: &str, name: &str, tags: &[&str], points: &[[f32; 3]]) -> Value {
+    let nodes: Vec<Value> = points
+        .iter()
+        .map(|p| json!({ "transform": transform(*p, 0.0), "nextAnchor": {}, "previousAnchor": {} }))
+        .collect();
+    let mut a = actor(
+        name,
+        &format!("{id}:spline:{name}"),
+        tags,
+        identity(),
+        json!({ "spline": { "data": { "isClosed": false, "nodes": nodes }, "color": { "x": 1.0, "w": 1.0 } } }),
+    );
+    a["activeDistanceOverride"] = json!(100000.0);
+    a
+}
+
+/// The pose `off` metres left of the road at `s`, on the road surface, in game axes.
+fn side_point(v: &Variant, t: &Track, s: f64, off: f64) -> [f32; 3] {
+    axes(gt_track::layout::pose(&v.profile, t.h_ref, s, off, 0.0).pos)
+}
+
+/// A line across the road at a gate: a thin quad from the left post to the right one, `depth`
+/// metres deep along the road.
+fn gate_quad(gate: &[Pose; 2], depth: f32) -> Value {
+    let (l, r) = (axes(gate[0].pos), axes(gate[1].pos));
+    let f = axes(gate[0].forward);
+    let ahead = |p: [f32; 3]| [p[0] + f[0] * depth, p[1] + f[1] * depth, p[2] + f[2] * depth];
+    let pt = |p: [f32; 3]| json!({ "position": v3(p), "rotation": {}, "scale": { "x": 1.0, "y": 1.0, "z": 1.0 } });
+    json!({ "points": [pt(l), pt(r), pt(ahead(r)), pt(ahead(l))], "renderHeight": 1.0, "color": { "x": 1.0, "w": 1.0 } })
+}
+
+impl Package {
+    pub fn build(t: &Track, schemas: &Schemas) -> Result<Self> {
+        let id = &t.id;
+        let root = root(id);
+        let enc = |name: &str, v: Value| -> Result<Vec<u8>> { schemas.encode(name, v) };
+        let mut files: Vec<(String, Vec<u8>)> = Vec::new();
+
+        // Materials: thin ones of our own, each standing on one of the game's.
+        for (base, kind) in [ASPHALT, GRASS, SAND] {
+            let path = format!("{root}\\materials\\{base}.material");
+            let data = json!({
+                "materialType": kind,
+                "baseMaterialPath": format!("content\\tracks\\common_assets\\materials\\{base}.material"),
+            });
+            files.push((path, enc("MaterialData", data)?));
+        }
+
+        // Meshes and their actors.
+        let mut actors = Vec::new();
+        let (mut lo, mut hi) = ([f32::MAX; 3], [f32::MIN; 3]);
+        for m in &t.meshes {
+            let Some((base, surface, visible)) = look(m) else {
+                continue;
+            };
+            if m.triangles.is_empty() {
+                continue;
+            }
+            let material = format!("{root}\\materials\\{}.material", base.0);
+            let (data, mlo, mhi) = mesh_data(m, &material, visible);
+            for a in 0..3 {
+                lo[a] = lo[a].min(mlo[a]);
+                hi[a] = hi[a].max(mhi[a]);
+            }
+            let path = format!("{root}\\static_mesh\\{}.mesh", m.name);
+            files.push((path.clone(), enc("MeshData", data)?));
+            let mut sm = json!({ "mesh_path": path });
+            if let Some(s) = surface {
+                sm["surface_id"] = json!(s);
+                sm["collider"] = json!({});
+                if !visible {
+                    sm["physics_only"] = json!(true);
+                }
+            }
+            let mut a = actor(
+                &m.name,
+                &format!("{id}:mesh:{}", m.name),
+                &["SMesh"],
+                identity(),
+                json!({ "static_mesh": sm }),
+            );
+            a["bounds"] = json!({ "activeDistance": 250.0, "boundsMin": { "x": mlo[0], "y": mlo[2] },
+                                  "boundsMax": { "x": mhi[0], "y": mhi[2] } });
+            a["activeDistanceOverride"] = json!(100000.0);
+            actors.push(a);
+        }
+        let center = [0, 1, 2].map(|a| (lo[a] + hi[a]) / 2.0);
+        let span = [0, 1, 2].map(|a| (hi[a] - lo[a]).max(200.0));
+
+        let mut info = actor(
+            "Track Info",
+            &format!("{id}:info"),
+            &["Track Info"],
+            identity(),
+            json!({ "track_info": { "sceneInfo": {
+                "displayName": t.meta.name, "trackType": "SceneTrackTypeEnum_Circuit",
+                "coordinates": { "latitude": t.meta.lat, "longitude": t.meta.lon } } } }),
+        );
+        info["activeDistanceOverride"] = json!(100000.0);
+        actors.push(info);
+        let mut surf = actor(
+            "Track Surfaces",
+            &format!("{id}:surfaces"),
+            &["Surface Def"],
+            identity(),
+            json!({ "surfaces": { "SurfaceDefinitionData": surfaces() } }),
+        );
+        surf["activeDistanceOverride"] = json!(100000.0);
+        actors.push(surf);
+        let gi_scale = [span[0] * 0.6, span[1] * 1.5, span[2] * 0.6];
+        let mut gi = actor(
+            "Global Illumination Bounds",
+            &format!("{id}:macro_gi"),
+            &["Macro Irradiance Volume"],
+            json!({ "position": v3(center), "rotation": {}, "scale": v3(gi_scale) }),
+            json!({ "macro_irradiance_volume": {} }),
+        );
+        gi["activeDistanceOverride"] = json!(100000.0);
+        actors.push(gi);
+
+        // Each variant: layout splines, spawn points, timing lines, A-to-B lines, AI line.
+        let mut layouts = Vec::new();
+        for v in &t.variants {
+            let stem = v.name.clone();
+            let shown = if stem == "reverse" { "Reverse" } else { "Forward" };
+            let containers = format!("{root}\\containers");
+            let len = v.profile.length();
+            let stations: Vec<f64> = (0..)
+                .map(|k| k as f64 * 5.0)
+                .take_while(|s| *s < len)
+                .chain(std::iter::once(len))
+                .collect();
+            let edge = |sign: f64| -> Vec<[f32; 3]> {
+                stations
+                    .iter()
+                    .map(|&s| side_point(v, t, s, sign * v.profile.width[v.profile.index_at(s)] / 2.0))
+                    .collect()
+            };
+            let ideal: Vec<[f32; 3]> = v.ai.points.iter().map(|p| axes(p.pos)).collect();
+            let layout_scene = json!({
+                "tags": ["Spline"],
+                "scene_actors": [
+                    spline(id, "track_limits_left", &["Spline"], &edge(1.0)),
+                    spline(id, "track_limits_right", &["Spline"], &edge(-1.0)),
+                    spline(id, "track_center_spline", &["Spline", "center_spline"], &edge(0.0)),
+                    spline(id, "ideal_line", &["Spline", "center_spline"], &ideal),
+                ],
+            });
+            files.push((
+                format!("{containers}\\layout_{stem}.scene"),
+                enc("SceneData", layout_scene)?,
+            ));
+
+            // Spawn points: the grid (also the pit and box spots: a stage has no pit lane), and a
+            // flying start for hot laps.
+            let mut spawns = Vec::new();
+            for (k, p) in v.layout.grid.iter().enumerate() {
+                let types: Vec<&str> = if k == 0 {
+                    vec![
+                        "StartingPositionType_Grid",
+                        "StartingPositionType_Pit",
+                        "StartingPositionType_Box",
+                    ]
+                } else {
+                    vec!["StartingPositionType_Grid", "StartingPositionType_Pit"]
+                };
+                spawns.push(actor(
+                    &format!("grid{k}"),
+                    &format!("{id}:{stem}:grid:{k}"),
+                    &["Start Pos"],
+                    transform(axes(p.pos), yaw(p.forward)),
+                    json!({ "starting_position": { "slot_number": k as i32 + 1, "types": types } }),
+                ));
+            }
+            let h = &v.layout.hotlap_start;
+            spawns.push(actor(
+                "hotlap_start_0",
+                &format!("{id}:{stem}:hotlap"),
+                &["Start Pos"],
+                transform(axes(h.pos), yaw(h.forward)),
+                json!({ "starting_position": { "types": ["StartingPositionType_OnTrack"] } }),
+            ));
+            files.push((
+                format!("{containers}\\spawnpoints_{stem}.scene"),
+                enc(
+                    "SceneData",
+                    json!({ "tags": ["Start Pos", "hotlap", "hotstint"], "scene_actors": spawns }),
+                )?,
+            ));
+
+            // Timing: the start and finish lines; and the same as A-to-B start and finish zones.
+            let timelines = actor(
+                &format!("timelines_{stem}"),
+                &format!("{id}:{stem}:timelines"),
+                &["Zone", "timelines"],
+                identity(),
+                json!({ "zones": { "data": {
+                    "geometrics": [gate_quad(&v.layout.start_gate, 0.8), gate_quad(&v.layout.finish_gate, 0.8)],
+                    "instances": [{ "timelines": {} }] } } }),
+            );
+            files.push((
+                format!("{containers}\\timelines_{stem}.scene"),
+                enc("SceneData", json!({ "tags": ["Zone"], "scene_actors": [timelines] }))?,
+            ));
+            let zone = |name: &str, gate: &[Pose; 2], kind: Option<&str>| {
+                let ab = match kind {
+                    Some(k) => json!({ "a_to_b": { "a_to_b_zone_type": k } }),
+                    None => json!({ "a_to_b": {} }),
+                };
+                actor(
+                    name,
+                    &format!("{id}:{stem}:{name}"),
+                    &["Zone", "a_to_b", "timelines"],
+                    identity(),
+                    json!({ "zones": { "data": { "geometrics": [gate_quad(gate, 1.0)],
+                                                 "instances": [ab, { "timelines": {} }] } } }),
+                )
+            };
+            let atob = json!({ "tags": ["Zone", "a_to_b", "timelines"], "scene_actors": [
+                zone("event_timeline_start", &v.layout.start_gate, None),
+                zone("event_timeline_finish", &v.layout.finish_gate, Some("Finish_B")),
+            ] });
+            files.push((format!("{containers}\\atob_{stem}.scene"), enc("SceneData", atob)?));
+
+            // The AI line.
+            let layout_path = format!("{containers}\\layout_{stem}");
+            let points: Vec<Value> =
+                v.ai.points
+                    .iter()
+                    .map(|p| json!({ "point": v3(axes(p.pos)), "point_length": p.length }))
+                    .collect();
+            let lengths: Vec<f32> = v.ai.points.iter().map(|p| p.length).collect();
+            let payloads: Vec<Value> =
+                v.ai.points
+                    .iter()
+                    .enumerate()
+                    .map(|(k, p)| {
+                        let gap = v.ai.points.get(k + 1).map_or(0.0, |n| n.length - p.length);
+                        json!({
+                            "speedMS": p.speed, "radius": p.radius, "sides_0": p.side_left, "sides_1": p.side_right,
+                            "sides_with_curbs_0": p.side_left, "sides_with_curbs_1": p.side_right,
+                            "effective_track_limits_0": p.side_left, "effective_track_limits_1": p.side_right,
+                            "boundaries_0": -1.0, "boundaries_1": -1.0,
+                            "walls_0": p.side_left + 4.0, "walls_1": p.side_right + 4.0,
+                            "direction": p.turn, "normal": { "y": 1.0 }, "forwardVector": v3(axes(p.forward)),
+                            "length": gap, "gas": p.gas, "brake": p.brake, "grade": p.grade, "grip": 1.0,
+                        })
+                    })
+                    .collect();
+            let ai = json!({
+                "spline_data": { "points": points, "length": lengths.last().copied().unwrap_or(0.0), "is_closed": false },
+                "payloads": payloads,
+                "layout_path": layout_path,
+                "recorded_half_car_width": 1.0,
+                "camber_signs_repaired": true,
+                "track_info": { "displayName": t.meta.name, "trackType": "SceneTrackTypeEnum_Circuit",
+                                "coordinates": { "latitude": t.meta.lat, "longitude": t.meta.lon } },
+            });
+            let ai = enc("AISplineData", ai)?;
+            files.push((
+                format!("{root}\\layouts\\layout_{stem}.ideal_line.aisplinedata"),
+                ai.clone(),
+            ));
+            // No pit lane on a stage; the game is given the racing line there too.
+            files.push((format!("{root}\\layouts\\layout_{stem}.pitlane.aisplinedata"), ai));
+
+            for (scene, tags) in [
+                (format!("layout_{stem}"), vec!["Container", "Spline"]),
+                (format!("timelines_{stem}"), vec!["Container", "Zone", "timelines"]),
+            ] {
+                let mut c = actor(
+                    &scene,
+                    &format!("{id}:container:{scene}"),
+                    &tags,
+                    identity(),
+                    json!({ "container": { "scene_path": format!("{containers}\\{scene}.scene"), "loaded_on_demand": true } }),
+                );
+                c["activeDistanceOverride"] = json!(100000.0);
+                actors.push(c);
+            }
+            layouts.push(LayoutRegistration {
+                name: shown.into(),
+                stem,
+                length_m: v.layout.finish_s().round() as i32 - gt_track::layout::START_GATE_M as i32,
+                grid: v.layout.grid.len() as i32,
+            });
+        }
+
+        let scene = json!({
+            "tags": ["Container", "Macro Irradiance Volume", "SMesh", "Surface Def", "Track Info", "Spline", "Zone"],
+            "scene_actors": actors,
+        });
+        files.push((format!("{root}\\{id}.scene"), enc("SceneData", scene)?));
+        let track = json!({
+            "dynamicTrack": { "enabled": true, "baseGrip": 0.98,
+                              "track_center": v3(center), "track_extension_m": (span[0].max(span[2]) * 1.35).max(1500.0) },
+            "track_altitude_m": (t.h_ref as f32).max(0.0),
+        });
+        files.push((format!("{root}\\{id}.track"), enc("TrackData", track)?));
+
+        Ok(Self {
+            id: id.clone(),
+            files,
+            registration: Registration {
+                id: id.clone(),
+                name: t.meta.name.clone(),
+                nation: nation_of(&t.meta.country, t.meta.lat, t.meta.lon),
+                lat: t.meta.lat,
+                lon: t.meta.lon,
+                layouts,
+            },
+        })
+    }
+}
+
+/// The rows that list `r` in the game's three track tables.
+pub fn registry_rows(r: &Registration) -> (Value, Vec<Value>, Vec<Value>) {
+    let root = root(&r.id);
+    let track = json!({ "track_content": {
+        "name": r.name, "folder_path": root, "file_path": format!("{root}\\{}.scene", r.id),
+        "track_data_path": format!("{root}\\{}.track", r.id), "nation": r.nation, "continent": "Europe",
+        "coordinates": { "latitude": r.lat, "longitude": r.lon }, "is_release": true } });
+    let mut containers = Vec::new();
+    let mut layouts = Vec::new();
+    // Backend ids of our own, well clear of the game's (tens) and of other tools' (thousands).
+    let base = 1_000_000 + (fnv(&r.id) % 90_000) as i32 * 10;
+    for (k, l) in r.layouts.iter().enumerate() {
+        let c = |s: &str| format!("{root}\\containers\\{s}_{}.scene", l.stem);
+        let events = [
+            (
+                "No Game Mode",
+                vec!["is_base_layout", "is_default"],
+                vec![c("layout"), c("timelines")],
+                l.grid,
+            ),
+            (
+                "A to B",
+                vec!["is_a_to_b", "is_default"],
+                vec![c("spawnpoints"), c("atob")],
+                1,
+            ),
+            (
+                "Time Attack",
+                vec!["is_time_attack", "is_default"],
+                vec![c("spawnpoints")],
+                l.grid,
+            ),
+            ("Hotlap", vec!["is_hotlap", "is_default"], vec![c("spawnpoints")], 1),
+        ];
+        for (j, (event, flags, paths, drivers)) in events.into_iter().enumerate() {
+            let mut row = json!({
+                "track_name": r.name, "layout_name": l.name, "event_name": format!("{} {event}", l.name),
+                "track_length": l.length_m, "max_drivers": drivers.max(1), "container_paths_to_add": paths,
+                "test_stage": "Content_TestStage_LiveContent", "backend_id": base + (k * 10 + j) as i32,
+            });
+            for f in flags {
+                row[f] = json!(true);
+            }
+            containers.push(json!({ "track_containers_content": row }));
+        }
+        layouts.push(json!({ "track_layout_content": { "track_name": r.name, "layout_name": l.name } }));
+    }
+    (track, containers, layouts)
+}
+
+/// Writes the registry package: the game's three track tables with every registration added.
+/// `tables` are the game's own (from `content.kspkg`), as read.
+pub fn registry(schemas: &Schemas, tables: [&[u8]; 3], regs: &[Registration]) -> Result<Vec<(String, Vec<u8>)>> {
+    let names = [
+        "system\\tracks.table",
+        "system\\track_containers.table",
+        "system\\track_layouts.table",
+    ];
+    let mut out = Vec::new();
+    let mut parsed: Vec<Value> = tables
+        .iter()
+        .map(|b| schemas.to_json("TableData", b))
+        .collect::<Result<_>>()
+        .context("reading the game's track tables")?;
+    for r in regs {
+        let (track, containers, layouts) = registry_rows(r);
+        let mut push = |i: usize, rows: Vec<Value>| {
+            if let Some(lines) = parsed[i]["preset"]["lines"].as_array_mut() {
+                lines.extend(rows);
+            }
+        };
+        push(0, vec![track]);
+        push(1, containers);
+        push(2, layouts);
+    }
+    for (name, json) in names.iter().zip(parsed) {
+        out.push((name.to_string(), schemas.encode("TableData", json)?));
+    }
+    Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn countries_by_name_then_by_place() {
+        assert_eq!(nation("España"), "ESP");
+        assert_eq!(nation_of("", 28.39, -16.35), "ESP");
+        assert_eq!(nation_of("", 38.7, -9.1), "PRT");
+        assert_eq!(nation_of("Portugal", 28.39, -16.35), "PRT");
+    }
+
+    #[test]
+    fn headings_follow_the_game_convention() {
+        // Neutral east is game +x: atan2(x, z) = 90 degrees; north is game -z: 180.
+        assert!((yaw([1.0, 0.0, 0.0]) - 90.0).abs() < 1e-4);
+        assert!((yaw([0.0, 1.0, 0.0]).abs() - 180.0).abs() < 1e-4);
+    }
+
+    #[test]
+    fn registry_rows_list_each_layout_with_its_events() {
+        let r = Registration {
+            id: "gt_x".into(),
+            name: "X".into(),
+            nation: "ESP".into(),
+            lat: 28.0,
+            lon: -16.0,
+            layouts: vec![LayoutRegistration {
+                name: "Forward".into(),
+                stem: "forward".into(),
+                length_m: 6000,
+                grid: 5,
+            }],
+        };
+        let (track, containers, layouts) = registry_rows(&r);
+        assert_eq!(track["track_content"]["file_path"], "content\\tracks\\gt_x\\gt_x.scene");
+        assert_eq!(containers.len(), 4);
+        assert_eq!(layouts.len(), 1);
+        let ids: std::collections::HashSet<_> = containers
+            .iter()
+            .map(|c| c["track_containers_content"]["backend_id"].as_i64().unwrap())
+            .collect();
+        assert_eq!(ids.len(), 4);
+        assert!(
+            containers
+                .iter()
+                .any(|c| c["track_containers_content"]["is_a_to_b"] == true)
+        );
+    }
+}

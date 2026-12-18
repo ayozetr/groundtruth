@@ -34,6 +34,7 @@ pub enum Stage {
     Ac,
     Problem,
     Gltf,
+    Evo,
     Done,
 }
 
@@ -51,6 +52,7 @@ impl Stage {
             Stage::Barriers => "barriers",
             Stage::Cameras => "cameras",
             Stage::Ac => "ac",
+            Stage::Evo => "evo",
             Stage::Problem => "problem",
             Stage::Gltf => "gltf",
             Stage::Done => "done",
@@ -96,6 +98,8 @@ pub struct Options {
     pub racing_line: bool,
     /// Set from elsewhere to stop the build at its next step, with [`CANCELLED`].
     pub cancel: Option<Arc<AtomicBool>>,
+    /// With the EVO format: also copy the package into EVO's mods folder and list it in the menus.
+    pub install_evo: bool,
 }
 
 /// The error a cancelled build stops with.
@@ -226,6 +230,9 @@ pub enum Format {
     Ac,
     /// The neutral track: `<id>.glb` (meshes) and `<id>.track.json` (layout, AI path, centreline).
     Gltf,
+    /// Assetto Corsa EVO mod package: `<id>.kspkg` and `<id>.groundtruth.json` (needs EVO or its
+    /// SDK installed: their schemas are read at run time).
+    Evo,
 }
 
 const OSM_BUILDINGS_ATTRIBUTION: &str = "Buildings: © OpenStreetMap contributors, ODbL; floors from building:levels or height where mapped, else a default by kind.";
@@ -876,6 +883,24 @@ pub fn build(o: &Options, plan: Plan, progress: &mut dyn FnMut(Event)) -> Result
                 anyhow::ensure!(problems.is_empty(), "the AC track failed validation");
                 say!(Ac, "validation ok");
                 ac_dir = Some(dir.clone());
+            }
+            Format::Evo => {
+                let game = gt_evo::game::Game::find()
+                    .ok_or_else(|| anyhow::anyhow!("Assetto Corsa EVO wasn't found in any Steam library"))?;
+                let schemas = gt_evo::schema::Schemas::from_program(&game.schemas)?;
+                let pkg = gt_evo::track::Package::build(&track, &schemas)?;
+                let (kspkg, _) = gt_evo::game::write(&pkg, &o.out)?;
+                say!(
+                    Evo,
+                    "{} ({} files, {:.1} MB)",
+                    kspkg.display(),
+                    pkg.files.len(),
+                    std::fs::metadata(&kspkg)?.len() as f64 / 1e6
+                );
+                if o.install_evo {
+                    let dest = gt_evo::game::install(&kspkg, &game)?;
+                    say!(Evo, "installed in {}", dest.display());
+                }
             }
             Format::Gltf => {
                 std::fs::create_dir_all(&o.out)?;

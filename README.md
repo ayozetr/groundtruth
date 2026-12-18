@@ -107,6 +107,10 @@ groundtruth generate --from ... --to ... --install
 # Also write the game-neutral track: <id>.glb (opens in Blender) and <id>.track.json.
 groundtruth generate --from ... --to ... --format ac,gltf
 
+# An Assetto Corsa EVO mod package instead, put in EVO's mods folder and listed in its menus
+# (experimental; needs EVO installed: see below).
+groundtruth generate --from ... --to ... --format evo --install
+
 # Install a track folder you built earlier.
 groundtruth install tracks/gt_carretera_de_la_esperanza_tf_24
 
@@ -124,7 +128,7 @@ Options for `generate`:
 |---|---|---|
 | `--name` | the road's OSM name | Name shown in game |
 | `--id` | made from the name | Folder and KN5 name |
-| `--format` | `ac` | Comma-separated: `ac` (Assetto Corsa folder), `gltf` (neutral `.glb` + `.track.json`) |
+| `--format` | `ac` | Comma-separated: `ac` (Assetto Corsa folder), `gltf` (neutral `.glb` + `.track.json`), `evo` (EVO package) |
 | `--elevation` | `auto` | `auto` (IGN MDT05 when the route is in Spain, else Copernicus), `copernicus`, `mdt05` |
 | `--ortho` | `auto` | `auto` (PNOA orthophoto when the route is in Spain), `none` |
 | `--ortho-res` | 0.5 | Orthophoto metres per pixel (finer makes bigger tracks) |
@@ -141,6 +145,23 @@ Options for `generate`:
 | `--ac-dir` | found automatically | Assetto Corsa's install folder |
 | `--cache` | `~/.cache/groundtruth` | Download cache |
 
+### Assetto Corsa EVO (experimental)
+
+`--format evo` writes `<id>.kspkg`, a mod package of the kind EVO loads since 0.10, and
+`<id>.groundtruth.json`. With `--install` both go into EVO's mods folder
+(`Saved Games\ACE\mods`; under Proton, inside the game's prefix), and
+`groundtruth_tracks_registry.kspkg` there is rebuilt so every installed Groundtruth track appears
+in the menus, with an A-to-B event, a time attack and a hot lap for each direction. To remove a
+track, delete its two files and install any other one (or delete the registry too if it was the
+last).
+
+EVO's files are Protobuf messages whose schemas are compiled into the game and its SDK:
+Groundtruth reads them from your own install each time and ships none of them. The track looks
+come from the game's own shared materials (asphalt, grass, sand), so the package carries only
+geometry and layout. For now there are no trees, orthophotos or visible guardrails in EVO (the
+guardrails and walls are solid but unseen), and no other tool's track registry is merged with
+ours: whichever registry the game reads last lists its tracks.
+
 The public Overpass servers are often busy; Groundtruth tries several mirrors and retries with
 backoff.
 
@@ -152,6 +173,7 @@ backoff.
 | `crates/gt-mesh` | Centreline profile, surfaces, road and verges, terrain, trees, buildings, end walls (game-neutral: east-north-up metres) |
 | `crates/gt-track` | The neutral track: layout (grid, gates), AI path with speeds, metadata; glTF and JSON export |
 | `crates/gt-ac` | Assetto Corsa exporter: KN5, DDS, `fast_lane.ai`, ini and UI files, validation, install |
+| `crates/gt-evo` | Assetto Corsa EVO exporter: `.kspkg` packages, schemas from the installed game, track files, registry, install |
 | `crates/gt-build` | The build every front end runs, from waypoints to finished tracks, reporting progress as events |
 | `crates/gt-app` | The desktop app (egui): mark, review, build and install a stage |
 | `crates/gt-cli` | The `groundtruth` command |
@@ -166,8 +188,9 @@ dependency and action updates weekly (`.github/dependabot.yml`).
 
 Set `GT_TEST_DEM` to a Copernicus tile (`Copernicus_DSM_COG_10_N28_00_W017_00_DEM.tif`) to also
 check real DEM reading against Teide's summit, `GT_TEST_MDT` to a saved MDT05 answer for
-Lat(28.41,28.42) Long(-16.40,-16.39) to check MDT05 reading, and `GT_TEST_PNOA` to a saved
-512 x 512 PNOA JPEG to check its decoding.
+Lat(28.41,28.42) Long(-16.40,-16.39) to check MDT05 reading, `GT_TEST_PNOA` to a saved
+512 x 512 PNOA JPEG to check its decoding, `GT_TEST_EVO_SDK` to EVO's `sdk.kspkg` and
+`GT_TEST_EVO_EDITOR` to `AssettoCorsaEVOEditor.exe` to check package and schema reading.
 
 ## Documentation
 

@@ -43,8 +43,8 @@ pub fn library_paths(vdf: &str) -> Vec<PathBuf> {
         .collect()
 }
 
-/// AC's install folder, if Steam has it in any library.
-pub fn find_ac() -> Option<PathBuf> {
+/// Every Steam library on this machine (each holds `steamapps`).
+pub fn steam_libraries() -> Vec<PathBuf> {
     let mut libraries = Vec::new();
     for root in steam_roots() {
         libraries.push(root.clone());
@@ -53,6 +53,11 @@ pub fn find_ac() -> Option<PathBuf> {
         }
     }
     libraries
+}
+
+/// AC's install folder, if Steam has it in any library.
+pub fn find_ac() -> Option<PathBuf> {
+    steam_libraries()
         .into_iter()
         .map(|l| l.join("steamapps").join("common").join("assettocorsa"))
         .find(|p| p.join("content").join("tracks").is_dir())

@@ -200,7 +200,7 @@ pub const STAGES: [(&str, &str, &[Stage]); 9] = [
     (
         "Assetto Corsa",
         "Assetto Corsa",
-        &[Stage::Ac, Stage::Problem, Stage::Gltf],
+        &[Stage::Ac, Stage::Problem, Stage::Gltf, Stage::Evo],
     ),
 ];
 

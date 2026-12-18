@@ -1,0 +1,140 @@
+//! Finding EVO, its SDK and its mods folder, and installing a package there.
+//!
+//! The mods folder is `%USERPROFILE%\Saved Games\ACE\mods`; under Proton that is inside the game's
+//! prefix, `steamapps/compatdata/3058630/pfx/drive_c/users/steamuser/Saved Games/ACE/mods`.
+
+use crate::kspkg::{self, Reader};
+use crate::schema::Schemas;
+use crate::track::{self, Package, Registration};
+use anyhow::{Context, Result, bail, ensure};
+use std::path::{Path, PathBuf};
+
+pub const APP_ID: &str = "3058630";
+/// Our registry package: the game's track tables with every Groundtruth track added.
+pub const REGISTRY: &str = "groundtruth_tracks_registry.kspkg";
+/// Beside each package, what the registry needs of it.
+pub const REGISTRATION_EXT: &str = "groundtruth.json";
+
+pub struct Game {
+    /// The install folder, with `content.kspkg`.
+    pub dir: PathBuf,
+    /// A program with the schemas: the SDK editor if installed, else the game.
+    pub schemas: PathBuf,
+    pub mods: PathBuf,
+}
+
+impl Game {
+    pub fn find() -> Option<Self> {
+        let libraries = gt_ac::install::steam_libraries();
+        let common = |name: &str| {
+            libraries
+                .iter()
+                .map(move |l| l.join("steamapps").join("common").join(name))
+                .find(|p| p.is_dir())
+        };
+        let dir = common("Assetto Corsa EVO").filter(|d| d.join("content.kspkg").is_file())?;
+        let schemas = common("Assetto Corsa EVO SDK")
+            .map(|d| d.join("AssettoCorsaEVOEditor.exe"))
+            .filter(|p| p.is_file())
+            .unwrap_or_else(|| dir.join("AssettoCorsaEVO.exe"));
+        let mods = mods_dir(&dir)?;
+        Some(Self { dir, schemas, mods })
+    }
+
+    pub fn content(&self) -> PathBuf {
+        self.dir.join("content.kspkg")
+    }
+}
+
+/// The mods folder: in the user's Saved Games on Windows, in the Proton prefix elsewhere.
+fn mods_dir(game_dir: &Path) -> Option<PathBuf> {
+    if cfg!(windows) {
+        let home = std::env::var_os("USERPROFILE")?;
+        return Some(PathBuf::from(home).join("Saved Games").join("ACE").join("mods"));
+    }
+    // <library>/steamapps/common/Assetto Corsa EVO -> <library>/steamapps/compatdata/<id>/pfx
+    let steamapps = game_dir.parent()?.parent()?;
+    let user = steamapps
+        .join("compatdata")
+        .join(APP_ID)
+        .join("pfx/drive_c/users/steamuser");
+    user.is_dir().then(|| user.join("Saved Games").join("ACE").join("mods"))
+}
+
+/// Writes `<out>/<id>.kspkg` and `<out>/<id>.groundtruth.json`.
+pub fn write(pkg: &Package, out: &Path) -> Result<(PathBuf, PathBuf)> {
+    std::fs::create_dir_all(out)?;
+    let mut w = kspkg::Writer::new();
+    for (path, data) in &pkg.files {
+        w.add(path, data.clone())?;
+    }
+    let kspkg = out.join(format!("{}.kspkg", pkg.id));
+    w.write(&kspkg)
+        .with_context(|| format!("writing {}", kspkg.display()))?;
+    let reg = out.join(format!("{}.{REGISTRATION_EXT}", pkg.id));
+    std::fs::write(&reg, serde_json::to_string_pretty(&pkg.registration)?)?;
+    Ok((kspkg, reg))
+}
+
+/// Copies a written package into the mods folder and rebuilds our registry from every Groundtruth
+/// track there. Only files Groundtruth made are replaced.
+pub fn install(kspkg: &Path, game: &Game) -> Result<PathBuf> {
+    let reg_src = kspkg.with_extension(REGISTRATION_EXT);
+    let reg: Registration = serde_json::from_str(
+        &std::fs::read_to_string(&reg_src).with_context(|| format!("reading {}", reg_src.display()))?,
+    )?;
+    ensure!(
+        kspkg.file_stem().and_then(|s| s.to_str()) == Some(reg.id.as_str()),
+        "the package and its registration don't match"
+    );
+    std::fs::create_dir_all(&game.mods)?;
+    let dest = game.mods.join(format!("{}.kspkg", reg.id));
+    let dest_reg = game.mods.join(format!("{}.{REGISTRATION_EXT}", reg.id));
+    if dest.exists() && !dest_reg.exists() {
+        bail!("{} is there already and isn't ours; not replacing it", dest.display());
+    }
+    let tmp = game.mods.join(format!(".{}.kspkg.installing", reg.id));
+    std::fs::copy(kspkg, &tmp)?;
+    std::fs::rename(&tmp, &dest)?;
+    std::fs::copy(&reg_src, &dest_reg)?;
+    rebuild_registry(game)?;
+    Ok(dest)
+}
+
+/// The registry package from the game's own tables plus every registration in the mods folder.
+pub fn rebuild_registry(game: &Game) -> Result<PathBuf> {
+    let mut regs = Vec::new();
+    for entry in std::fs::read_dir(&game.mods)? {
+        let path = entry?.path();
+        let name = path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or_default()
+            .to_string();
+        if let Some(id) = name.strip_suffix(&format!(".{REGISTRATION_EXT}"))
+            && game.mods.join(format!("{id}.kspkg")).is_file()
+        {
+            regs.push(serde_json::from_str::<Registration>(&std::fs::read_to_string(&path)?)?);
+        }
+    }
+    regs.sort_by(|a, b| a.id.cmp(&b.id));
+    let out = game.mods.join(REGISTRY);
+    if regs.is_empty() {
+        let _ = std::fs::remove_file(&out);
+        return Ok(out);
+    }
+    let schemas = Schemas::from_program(&game.schemas)?;
+    let mut content = Reader::open(&game.content())?;
+    let tables = [
+        content.read("system\\tracks.table")?,
+        content.read("system\\track_containers.table")?,
+        content.read("system\\track_layouts.table")?,
+    ];
+    let files = track::registry(&schemas, [&tables[0], &tables[1], &tables[2]], &regs)?;
+    let mut w = kspkg::Writer::new();
+    for (p, d) in files {
+        w.add(&p, d)?;
+    }
+    w.write(&out)?;
+    Ok(out)
+}
