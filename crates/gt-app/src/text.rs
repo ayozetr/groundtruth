@@ -93,7 +93,7 @@ pub const STAGES: [(&str, &str, &[Stage]); 8] = [
     ("Carreteras", "Roads", &[Stage::Roads]),
     ("Relieve", "Elevation", &[Stage::Elevation]),
     ("Ruta", "Route", &[Stage::Route]),
-    ("Ortofoto", "Orthophoto", &[Stage::Orthophoto, Stage::Geometry]),
+    ("Terreno", "Ground", &[Stage::Orthophoto, Stage::Geometry]),
     ("Edificios", "Buildings", &[Stage::Buildings]),
     ("Árboles", "Trees", &[Stage::Trees]),
     ("Cámaras", "Cameras", &[Stage::Cameras]),
@@ -179,7 +179,7 @@ fn event_in(lang: Lang, e: &Event) -> String {
             None => t.into(),
         },
         Stage::Cameras => match first_num() {
-            Some(n) if t.contains("(reverse)") => format!("{n} cámaras de TV en la bajada"),
+            Some(n) if t.contains("(reverse)") => format!("{n} cámaras de TV en sentido contrario"),
             Some(n) => format!("{n} cámaras de TV"),
             None => t.into(),
         },

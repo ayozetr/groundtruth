@@ -8,6 +8,7 @@ mod home;
 mod jobs;
 mod library;
 mod result;
+mod search;
 mod text;
 mod theme;
 

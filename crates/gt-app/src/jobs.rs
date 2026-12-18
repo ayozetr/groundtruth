@@ -6,6 +6,8 @@ use gt_build::{Event, Options, Plan};
 use gt_geo::LatLon;
 use gt_track::pacenotes::{self, Note};
 use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
 use std::sync::mpsc::Sender;
 
 /// A planned stage, ready to review and to build.
@@ -20,10 +22,11 @@ pub struct Planned {
 }
 
 pub enum Msg {
-    Event(Event),
+    /// Progress of the build numbered so.
+    Event(u64, Event),
     /// A plan for the request numbered so; older requests' answers are ignored.
     Planned(u64, Result<Box<Planned>, String>),
-    Built(Result<Option<PathBuf>, String>),
+    Built(u64, Result<Option<PathBuf>, String>),
 }
 
 pub fn options(stage: &Stage, settings: &Settings) -> Options {
@@ -55,79 +58,117 @@ pub fn options(stage: &Stage, settings: &Settings) -> Options {
             Ways::Both => gt_track::Directions::Both,
         },
         racing_line: settings.racing_line,
+        cancel: None,
     }
+}
+
+/// Finds the route for `stage` on a thread; the answer comes back as [`Msg::Planned`] with `ticket`.
+/// Runs `work` and turns a panic into an error, so the window always gets an answer.
+fn guarded<T>(work: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(work)).unwrap_or_else(|panic| {
+        let what = panic
+            .downcast_ref::<&str>()
+            .map(|s| s.to_string())
+            .or_else(|| panic.downcast_ref::<String>().cloned())
+            .unwrap_or_default();
+        Err(format!("internal error: {what}"))
+    })
 }
 
 /// Finds the route for `stage` on a thread; the answer comes back as [`Msg::Planned`] with `ticket`.
 pub fn plan(stage: &Stage, ticket: u64, tx: Sender<Msg>, ctx: egui::Context) {
     let o = options(stage, &stage.settings);
+    let ways = stage.settings.ways;
     std::thread::spawn(move || {
-        let mut quiet = |_: Event| {};
-        let result = gt_build::plan(&o, &mut quiet)
-            .map_err(|e| format!("{e:#}"))
-            .map(|plan| {
-                let p = &plan.profile;
-                let route: Vec<[f64; 2]> = plan.points().iter().map(|q| [q.lat, q.lon]).collect();
-                let profile: Vec<[f64; 2]> = p.s.iter().zip(&p.height).map(|(s, h)| [*s, *h]).collect();
-                let summary = Summary {
-                    length_m: p.length(),
-                    h_min: p.height.iter().copied().fold(f64::MAX, f64::min),
-                    h_max: p.height.iter().copied().fold(f64::MIN, f64::max),
-                    roads: plan.names.clone(),
-                    route: thin(&route, 400),
-                    profile: thin(&profile, 300),
-                };
-                let line = gt_track::AiPath::build_with(p, plan.h_ref, o.racing_line);
-                let notes = pacenotes::notes(&line);
-                let note_at = notes
-                    .iter()
-                    .map(|n| {
-                        let i = p.s.partition_point(|&s| s < n.start).min(p.len() - 1);
-                        plan.frame.to_latlon(p.east[i], p.north[i])
-                    })
-                    .collect();
-                Box::new(Planned {
-                    plan,
-                    reach: o.reach,
-                    summary,
-                    notes,
-                    note_at,
-                })
-            });
+        let result = guarded(|| {
+            let mut quiet = |_: Event| {};
+            let plan = gt_build::plan(&o, &mut quiet).map_err(|e| format!("{e:#}"))?;
+            Ok(planned(plan, &o, ways))
+        });
         let _ = tx.send(Msg::Planned(ticket, result));
         ctx.request_repaint();
     });
 }
 
-/// Builds on a thread, from `planned` when it still fits the settings, else from scratch.
-pub fn build(stage: &Stage, planned: Option<Planned>, tx: Sender<Msg>, ctx: egui::Context) {
-    let o = options(stage, &stage.settings);
+fn planned(plan: Plan, o: &Options, ways: Ways) -> Box<Planned> {
+    let p = &plan.profile;
+    let route: Vec<[f64; 2]> = plan.points().iter().map(|q| [q.lat, q.lon]).collect();
+    let profile: Vec<[f64; 2]> = p.s.iter().zip(&p.height).map(|(s, h)| [*s, *h]).collect();
+    let summary = Summary {
+        length_m: p.length(),
+        h_min: p.height.iter().copied().fold(f64::MAX, f64::min),
+        h_max: p.height.iter().copied().fold(f64::MIN, f64::max),
+        roads: plan.names.clone(),
+        route: thin(&route, 400),
+        profile: thin(&profile, 300),
+    };
+    // The roadbook reads the way the stage is driven; both ways, the way it was marked.
+    let reversed;
+    let driven = if ways == Ways::Down {
+        reversed = p.reversed();
+        &reversed
+    } else {
+        p
+    };
+    let line = gt_track::AiPath::build_with(driven, plan.h_ref, o.racing_line);
+    let notes = pacenotes::notes(&line);
+    let note_at = notes
+        .iter()
+        .map(|n| {
+            let i = driven.s.partition_point(|&s| s < n.start).min(driven.len() - 1);
+            plan.frame.to_latlon(driven.east[i], driven.north[i])
+        })
+        .collect();
+    Box::new(Planned {
+        plan,
+        reach: o.reach,
+        summary,
+        notes,
+        note_at,
+    })
+}
+
+/// Builds on a thread, from `planned` when it still fits the settings, else from scratch. Its
+/// messages carry `ticket`; `cancel` stops it at its next step.
+pub fn build(
+    stage: &Stage,
+    planned: Option<Planned>,
+    ticket: u64,
+    cancel: Arc<AtomicBool>,
+    tx: Sender<Msg>,
+    ctx: egui::Context,
+) {
+    let mut o = options(stage, &stage.settings);
+    o.cancel = Some(cancel);
     std::thread::spawn(move || {
         let events = tx.clone();
         let c = ctx.clone();
         let mut report = move |e: Event| {
-            let _ = events.send(Msg::Event(e));
+            let _ = events.send(Msg::Event(ticket, e));
             c.request_repaint();
         };
-        let result = match planned {
-            Some(p) if p.reach >= o.reach => {
-                // The plan's events were not shown while reviewing: show where it stands.
-                for stage in [
-                    gt_build::Stage::Roads,
-                    gt_build::Stage::Elevation,
-                    gt_build::Stage::Route,
-                ] {
-                    report(Event {
-                        stage,
-                        text: "ready".into(),
-                        step: None,
-                    });
+        let result = guarded(|| {
+            let built = match planned {
+                Some(p) if p.reach >= o.reach => {
+                    // The plan's events were not shown while reviewing: show where it stands.
+                    for stage in [
+                        gt_build::Stage::Roads,
+                        gt_build::Stage::Elevation,
+                        gt_build::Stage::Route,
+                    ] {
+                        report(Event {
+                            stage,
+                            text: "ready".into(),
+                            step: None,
+                        });
+                    }
+                    gt_build::build(&o, p.plan, &mut report)
                 }
-                gt_build::build(&o, p.plan, &mut report)
-            }
-            _ => gt_build::generate(&o, &mut report),
-        };
-        let _ = tx.send(Msg::Built(result.map_err(|e| format!("{e:#}"))));
+                _ => gt_build::generate(&o, &mut report),
+            };
+            built.map_err(|e| format!("{e:#}"))
+        });
+        let _ = tx.send(Msg::Built(ticket, result));
         ctx.request_repaint();
     });
 }

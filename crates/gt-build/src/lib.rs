@@ -15,6 +15,8 @@ use gt_geo::{LatLon, LocalFrame};
 use gt_mesh::{Image, Kind, Mesh, Profile, Surface, road, terrain};
 use gt_track::{Meta, Track};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
 
 /// What part of the build an [`Event`] belongs to, in the order they run.
@@ -88,6 +90,17 @@ pub struct Options {
     pub directions: gt_track::Directions,
     /// The AI follows a racing line (true) or the centreline.
     pub racing_line: bool,
+    /// Set from elsewhere to stop the build at its next step, with [`CANCELLED`].
+    pub cancel: Option<Arc<AtomicBool>>,
+}
+
+/// The error a cancelled build stops with.
+pub const CANCELLED: &str = "cancelled";
+
+impl Options {
+    fn cancelled(&self) -> bool {
+        self.cancel.as_ref().is_some_and(|c| c.load(Ordering::Relaxed))
+    }
 }
 
 /// Trees are drawn out to this distance from the camera.
@@ -127,6 +140,7 @@ fn drape_orthophotos(
     frame: &LocalFrame,
     tiles: &mut [Mesh],
     res_m: f64,
+    cancelled: &dyn Fn() -> bool,
     progress: &mut dyn FnMut(Event),
 ) -> Result<Vec<Image>> {
     #[allow(unused_macros)]
@@ -183,6 +197,7 @@ fn drape_orthophotos(
         });
         let k = images.len();
         tick!(Orthophoto, k, n, "PNOA tile {k}/{n} ({w}x{h} px)");
+        anyhow::ensure!(!cancelled(), CANCELLED);
     }
     Ok(images)
 }
@@ -417,9 +432,10 @@ impl Plan {
 /// enough to redo whenever a waypoint moves.
 pub fn plan(o: &Options, progress: &mut dyn FnMut(Event)) -> Result<Plan> {
     macro_rules! say {
-        ($stage:ident, $($arg:tt)+) => {
+        ($stage:ident, $($arg:tt)+) => {{
+            anyhow::ensure!(!o.cancelled(), CANCELLED);
             progress(Event { stage: Stage::$stage, text: format!($($arg)+), step: None })
-        };
+        }};
     }
     #[allow(unused_macros)]
     macro_rules! tick {
@@ -563,9 +579,10 @@ pub fn plan(o: &Options, progress: &mut dyn FnMut(Event)) -> Result<Plan> {
 /// Makes the geometry for a planned route and writes each format `o` asks for.
 pub fn build(o: &Options, plan: Plan, progress: &mut dyn FnMut(Event)) -> Result<Option<PathBuf>> {
     macro_rules! say {
-        ($stage:ident, $($arg:tt)+) => {
+        ($stage:ident, $($arg:tt)+) => {{
+            anyhow::ensure!(!o.cancelled(), CANCELLED);
             progress(Event { stage: Stage::$stage, text: format!($($arg)+), step: None })
-        };
+        }};
     }
     macro_rules! tick {
         ($stage:ident, $k:expr, $n:expr, $($arg:tt)+) => {
@@ -593,7 +610,7 @@ pub fn build(o: &Options, plan: Plan, progress: &mut dyn FnMut(Event)) -> Result
         OrthoSource::Auto => r.points.iter().all(|p| mdt::in_spain(*p)),
     };
     let images = if use_ortho {
-        drape_orthophotos(&client, &frame, &mut ground, o.ortho_res, progress)?
+        drape_orthophotos(&client, &frame, &mut ground, o.ortho_res, &|| o.cancelled(), progress)?
     } else {
         Vec::new()
     };

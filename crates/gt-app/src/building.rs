@@ -48,7 +48,14 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
             ui.add_space(14.0);
             let latest = app.events.last().map(|e| position(e.stage));
             for (k, (es, en, stages)) in text::STAGES.iter().enumerate() {
-                let last = app.events.iter().rev().find(|e| stages.contains(&e.stage));
+                let mine: Vec<&gt_build::Event> = app.events.iter().filter(|e| stages.contains(&e.stage)).collect();
+                let last = mine.last().copied();
+                // Both ways, both camera counts; elsewhere the latest line.
+                let detail = if stages.contains(&Stage::Cameras) {
+                    mine.iter().map(|e| text::event(e)).collect::<Vec<_>>().join("; ")
+                } else {
+                    last.map(text::event).unwrap_or_default()
+                };
                 let state = if skipped(app, stages) {
                     State::Skipped
                 } else if latest.is_some_and(|l| l > k) || app.events.iter().any(|e| e.stage == Stage::Done) {
@@ -60,7 +67,13 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                 } else {
                     State::Todo
                 };
-                row(ui, k + 1, t(es, en), last, state);
+                row(ui, k + 1, t(es, en), detail, last.and_then(|e| e.step), state);
+            }
+            if app.build_error.is_none() {
+                ui.add_space(14.0);
+                if theme::secondary(ui, t("Cancelar", "Cancel")).clicked() {
+                    app.cancel_build(ui.ctx());
+                }
             }
             if let Some(e) = &app.build_error {
                 ui.add_space(14.0);
@@ -91,7 +104,7 @@ fn skipped(app: &App, stages: &[Stage]) -> bool {
     (stages.contains(&Stage::Buildings) && !s.buildings) || (stages.contains(&Stage::Trees) && !s.trees)
 }
 
-fn row(ui: &mut egui::Ui, n: usize, name: &str, last: Option<&gt_build::Event>, state: State) {
+fn row(ui: &mut egui::Ui, n: usize, name: &str, detail: String, step: Option<(usize, usize)>, state: State) {
     let colour = match state {
         State::Now => theme::ROAD,
         State::Done => theme::INK,
@@ -106,16 +119,15 @@ fn row(ui: &mut egui::Ui, n: usize, name: &str, last: Option<&gt_build::Event>, 
         };
         fixed(ui, 24.0, egui::RichText::new(format!("{n}.")).color(colour));
         fixed(ui, 130.0, theme::strong(name).color(colour));
-        let detail = match (state, last) {
-            (State::Skipped, _) => t("No pedido", "Not asked for").to_string(),
-            (State::Todo, _) => String::new(),
-            (_, Some(e)) => text::event(e),
-            (_, None) => String::new(),
+        let detail = match state {
+            State::Skipped => t("No pedido", "Not asked for").to_string(),
+            State::Todo => String::new(),
+            _ => detail,
         };
         ui.label(egui::RichText::new(detail).color(if state == State::Now { theme::INK } else { theme::MUTED }));
     });
     if state == State::Now
-        && let Some((k, total)) = last.and_then(|e| e.step)
+        && let Some((k, total)) = step
     {
         let (r, _) = ui.allocate_exact_size(vec2(360.0, 6.0), Sense::hover());
         let r = r.translate(vec2(162.0, 0.0));

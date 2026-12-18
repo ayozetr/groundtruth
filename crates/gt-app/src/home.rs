@@ -47,7 +47,14 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                             vec2(w - 4.0, CARD_H - 4.0),
                         );
                         if k < app.library.len() {
-                            if sheet(ui, rect, &app.library[k]).clicked() {
+                            let response = sheet(ui, rect, &app.library[k]);
+                            response.context_menu(|ui| {
+                                if ui.button(t("Borrar este tramo…", "Delete this stage…")).clicked() {
+                                    app.confirm_delete = Some(app.library[k].clone());
+                                    ui.close();
+                                }
+                            });
+                            if response.clicked() {
                                 open = Some(app.library[k].clone());
                             }
                         } else if blank(ui, rect, app.library.is_empty()) {
@@ -58,6 +65,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                 }
             });
         });
+    confirm_delete(app, ui.ctx());
     if let Some(stage) = open {
         app.open(stage, ui.ctx());
     }
@@ -171,4 +179,34 @@ fn blank(ui: &mut egui::Ui, rect: Rect, first: bool) -> bool {
         });
     });
     chosen
+}
+
+/// Asks before deleting: what goes, and what stays.
+fn confirm_delete(app: &mut App, ctx: &egui::Context) {
+    let Some(stage) = app.confirm_delete.clone() else {
+        return;
+    };
+    let mut close = false;
+    egui::Modal::new(egui::Id::unique("delete")).show(ctx, |ui| {
+        ui.set_width(420.0);
+        ui.label(theme::heading(format!("{} {}?", t("¿Borrar", "Delete"), stage.name), 22.0));
+        ui.add_space(6.0);
+        ui.label(t(
+            "Se borran el tramo y la pista construida en la carpeta de Groundtruth. No se puede deshacer. Lo que ya instalaste en el juego no se toca.",
+            "The stage and the track built in Groundtruth's folder are deleted. This can't be undone. What you already installed in the game stays.",
+        ));
+        ui.add_space(12.0);
+        ui.horizontal(|ui| {
+            if theme::primary(ui, t("Borrar", "Delete"), true).clicked() {
+                app.delete(&stage.id);
+                close = true;
+            }
+            if theme::secondary(ui, t("Cancelar", "Cancel")).clicked() {
+                close = true;
+            }
+        });
+    });
+    if close {
+        app.confirm_delete = None;
+    }
 }

@@ -2,10 +2,13 @@
 //! building it, and the finished track.
 
 use crate::jobs::{self, Msg, Planned};
-use crate::library::{self, Built, Stage};
+use crate::library::{self, Built, Prefs, Stage, Ways};
 use crate::text::t;
 use egui::Pos2;
 use gt_build::Event;
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::Instant;
 use walkers::{HttpOptions, HttpTiles, MapMemory};
@@ -50,11 +53,20 @@ pub struct App {
     pub tiles: Option<HttpTiles>,
     pub tx: Sender<Msg>,
     rx: Receiver<Msg>,
+    /// The build running or last run, and the switch that stops it.
+    pub build_ticket: u64,
+    pub cancel: Arc<AtomicBool>,
     pub events: Vec<Event>,
     pub build_started: Option<Instant>,
     pub build_error: Option<String>,
     pub install_message: Option<String>,
-    pub ac_folder: String,
+    /// Assetto Corsa's folder: found in Steam's libraries, or typed in once and remembered.
+    pub ac: Option<PathBuf>,
+    pub ac_typed: String,
+    pub prefs: Prefs,
+    /// A stage the user asked to delete, waiting for them to confirm.
+    pub confirm_delete: Option<Stage>,
+    pub search: crate::search::Search,
 }
 
 impl App {
@@ -71,10 +83,11 @@ impl App {
             options,
             cc.egui_ctx.clone(),
         );
-        let library = library::load_all();
+        let prefs = library::load_prefs();
+        let ac = gt_ac::install::find_ac().or_else(|| prefs.ac_folder.clone());
         App {
             screen: Screen::Home,
-            library,
+            library: library::load_all(),
             stage: Stage::new(),
             planned: None,
             ticket: 0,
@@ -90,11 +103,17 @@ impl App {
             tiles: Some(tiles),
             tx,
             rx,
+            build_ticket: 0,
+            cancel: Arc::new(AtomicBool::new(false)),
             events: Vec::new(),
             build_started: None,
             build_error: None,
             install_message: None,
-            ac_folder: String::new(),
+            ac,
+            ac_typed: String::new(),
+            prefs,
+            confirm_delete: None,
+            search: Default::default(),
         }
     }
 
@@ -102,18 +121,25 @@ impl App {
     pub fn open(&mut self, stage: Stage, ctx: &egui::Context) {
         self.stage = stage;
         self.planned = None;
+        // Whatever plan is still on its way belongs to another stage.
+        self.ticket += 1;
+        self.planning = false;
         self.plan_error = None;
         self.note = None;
         self.dragging = None;
+        self.hover_point = None;
         self.tab = SideTab::Points;
         self.install_message = None;
         self.screen = Screen::Editor;
         if self.stage.waypoints.len() >= 2 {
             self.fit_map = true;
             self.replan(ctx);
-        } else if let Some(last) = self.library.iter().find_map(|s| s.summary.as_ref()) {
+        } else if let Some(p) = self
+            .library
+            .iter()
+            .find_map(|s| s.summary.as_ref().and_then(|m| m.route.get(m.route.len() / 2)))
+        {
             // A new stage starts where the last one was.
-            let p = last.route[last.route.len() / 2];
             self.map.center_at(walkers::lat_lon(p[0], p[1]));
             let _ = self.map.set_zoom(12.0);
         } else {
@@ -122,13 +148,23 @@ impl App {
         }
     }
 
+    /// The waypoints or settings changed: what was built no longer matches, and the route is
+    /// planned again.
+    pub fn changed(&mut self, ctx: &egui::Context) {
+        self.stage.built = None;
+        self.replan(ctx);
+    }
+
     pub fn replan(&mut self, ctx: &egui::Context) {
+        // Any answer still on its way is for points that are no longer there.
+        self.ticket += 1;
         if self.stage.waypoints.len() < 2 {
             self.planned = None;
             self.planning = false;
+            self.stage.summary = None;
+            self.note = None;
             return;
         }
-        self.ticket += 1;
         self.planning = true;
         self.plan_error = None;
         jobs::plan(&self.stage, self.ticket, self.tx.clone(), ctx.clone());
@@ -139,8 +175,40 @@ impl App {
         self.build_error = None;
         self.build_started = Some(Instant::now());
         self.screen = Screen::Building;
+        self.build_ticket += 1;
+        self.cancel = Arc::new(AtomicBool::new(false));
         let planned = self.planned.take().map(|p| *p);
-        jobs::build(&self.stage, planned, self.tx.clone(), ctx.clone());
+        jobs::build(
+            &self.stage,
+            planned,
+            self.build_ticket,
+            self.cancel.clone(),
+            self.tx.clone(),
+            ctx.clone(),
+        );
+    }
+
+    /// Stops the build at its next step and goes back to the route.
+    pub fn cancel_build(&mut self, ctx: &egui::Context) {
+        self.cancel.store(true, Ordering::Relaxed);
+        // Its last messages are dropped.
+        self.build_ticket += 1;
+        let stage = self.stage.clone();
+        self.open(stage, ctx);
+    }
+
+    pub fn delete(&mut self, id: &str) {
+        if let Err(e) = library::delete(id) {
+            self.plan_error = Some(format!("{e:#}"));
+        }
+        self.library = library::load_all();
+    }
+
+    /// Remembers a typed Assetto Corsa folder.
+    pub fn remember_ac(&mut self, folder: PathBuf) {
+        self.ac = Some(folder.clone());
+        self.prefs.ac_folder = Some(folder);
+        let _ = library::save_prefs(&self.prefs);
     }
 
     /// Saves the stage being edited and refreshes the list.
@@ -198,49 +266,82 @@ impl App {
                         }
                     }
                 }
-                Msg::Planned(..) => {}
-                Msg::Event(e) => self.events.push(e),
-                Msg::Built(Ok(folder)) => {
-                    self.stage.built = folder.map(|folder| Built {
-                        folder,
-                        kn5_mb: self.kn5_mb(),
-                        grid: self.grid_spots(),
-                    });
-                    self.save();
-                    self.screen = Screen::Result;
-                }
-                Msg::Built(Err(e)) => self.build_error = Some(e),
+                Msg::Event(ticket, e) if ticket == self.build_ticket => self.events.push(e),
+                Msg::Built(ticket, result) if ticket == self.build_ticket => match result {
+                    Ok(folder) => {
+                        let layouts = if self.stage.settings.ways == Ways::Both {
+                            2.0
+                        } else {
+                            1.0
+                        };
+                        self.stage.built = folder.map(|folder| Built {
+                            folder,
+                            kn5_mb: kn5_mb(&self.events) / layouts,
+                            grid: grid_spots(&self.events),
+                        });
+                        self.save();
+                        self.screen = Screen::Result;
+                    }
+                    Err(e) => self.build_error = Some(e),
+                },
+                // Answers to plans and builds since replaced or cancelled.
+                Msg::Planned(..) | Msg::Event(..) | Msg::Built(..) => {}
             }
         }
     }
+}
 
-    /// From the build's "… (27.4 MB of KN5)" line.
-    fn kn5_mb(&self) -> f64 {
-        self.events
-            .iter()
-            .filter_map(|e| e.text.split_once(" (")?.1.split_once(" MB of KN5")?.0.parse().ok())
-            .next()
-            .unwrap_or(0.0)
-    }
+/// From the build's "<folder> (27.4 MB of KN5)" line; the folder may hold " (" itself.
+fn kn5_mb(events: &[Event]) -> f64 {
+    events
+        .iter()
+        .filter_map(|e| e.text.rsplit_once(" (")?.1.strip_suffix(" MB of KN5)")?.parse().ok())
+        .next()
+        .unwrap_or(0.0)
+}
 
-    /// From the build's "forward: 1379 AI points, 5 grid spots" line.
-    fn grid_spots(&self) -> usize {
-        self.events
-            .iter()
-            .filter_map(|e| e.text.strip_suffix(" grid spots")?.rsplit(' ').next()?.parse().ok())
-            .next()
-            .unwrap_or(0)
-    }
+/// From the build's "forward: 1379 AI points, 5 grid spots" line.
+fn grid_spots(events: &[Event]) -> usize {
+    events
+        .iter()
+        .filter_map(|e| e.text.strip_suffix(" grid spots")?.rsplit(' ').next()?.parse().ok())
+        .next()
+        .unwrap_or(0)
 }
 
 impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         self.receive();
+        self.search.receive();
         match self.screen {
             Screen::Home => crate::home::show(self, ui),
             Screen::Editor => crate::editor::show(self, ui),
             Screen::Building => crate::building::show(self, ui),
             Screen::Result => crate::result::show(self, ui),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn ev(text: &str) -> Event {
+        Event {
+            stage: gt_build::Stage::Ac,
+            text: text.into(),
+            step: None,
+        }
+    }
+
+    /// The build's real lines; a Windows folder can hold " (" too.
+    #[test]
+    fn size_and_grid_come_from_the_build_lines() {
+        let events = [
+            ev(r"C:\Users\Ana (Work)\groundtruth\tracks\gt_x (27.4 MB of KN5)"),
+            ev("forward: 1379 AI points, 5 grid spots"),
+        ];
+        assert_eq!(kn5_mb(&events), 27.4);
+        assert_eq!(grid_spots(&events), 5);
     }
 }

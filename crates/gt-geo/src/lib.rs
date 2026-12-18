@@ -4,6 +4,7 @@
 pub mod catastro;
 pub mod cog;
 pub mod dem;
+pub mod geocode;
 pub mod http;
 pub mod landcover;
 pub mod local;

@@ -95,6 +95,43 @@ impl Stage {
     }
 }
 
+/// What the app remembers between sessions, apart from the stages.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Prefs {
+    /// Assetto Corsa's folder, when it isn't in a Steam library and was typed in.
+    pub ac_folder: Option<PathBuf>,
+}
+
+pub fn load_prefs() -> Prefs {
+    std::fs::read(data_dir().join("app.json"))
+        .ok()
+        .and_then(|b| serde_json::from_slice(&b).ok())
+        .unwrap_or_default()
+}
+
+pub fn save_prefs(prefs: &Prefs) -> anyhow::Result<()> {
+    let dir = data_dir();
+    std::fs::create_dir_all(&dir)?;
+    std::fs::write(dir.join("app.json"), serde_json::to_vec_pretty(prefs)?)?;
+    Ok(())
+}
+
+/// Deletes a stage and the track built from it in the app's folder. What is installed in the game
+/// stays.
+pub fn delete(id: &str) -> anyhow::Result<()> {
+    anyhow::ensure!(gt_build::valid_id(id), "the stage id {id:?} is not a plain name");
+    let json = stages_dir().join(format!("{id}.json"));
+    if json.exists() {
+        std::fs::remove_file(&json)?;
+    }
+    let track = tracks_dir().join(id);
+    if track.join(gt_ac::install::MARKER).exists() && !track.is_symlink() {
+        std::fs::remove_dir_all(&track)?;
+    }
+    Ok(())
+}
+
 pub fn now() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)

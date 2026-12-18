@@ -62,6 +62,22 @@ fn side_panel(app: &mut App, ui: &mut egui::Ui) {
                 app.save();
             }
             ui.label(status(app));
+            ui.add_space(6.0);
+            ui.horizontal(|ui| {
+                let mut edited = false;
+                for (field, hint) in [
+                    (&mut app.stage.city, t("Lugar", "Place")),
+                    (&mut app.stage.country, t("País", "Country")),
+                ] {
+                    edited |= ui
+                        .add(egui::TextEdit::singleline(field).hint_text(hint).desired_width(128.0))
+                        .on_hover_text(t("Como aparece en el juego", "As the game shows it"))
+                        .lost_focus();
+                }
+                if edited {
+                    app.save();
+                }
+            });
             ui.add_space(10.0);
 
             ui.horizontal(|ui| {
@@ -146,7 +162,9 @@ fn points(app: &mut App, ui: &mut egui::Ui, ctx: &egui::Context) {
         });
     if let Some(k) = remove {
         app.stage.waypoints.remove(k);
-        app.replan(ctx);
+        app.dragging = None;
+        app.hover_point = None;
+        app.changed(ctx);
     }
     ui.add_space(8.0);
     ui.label(theme::muted(if n < 2 {
@@ -163,6 +181,40 @@ fn roadbook(app: &mut App, ui: &mut egui::Ui) {
     let Some(p) = &app.planned else { return };
     let row_h = 46.0;
     let mut picked = None;
+    // The height profile the way the notes read, with the picked bend marked.
+    let down = app.stage.settings.ways == Ways::Down;
+    let length = p.summary.length_m.max(1.0);
+    let profile: Vec<[f64; 2]> = if down {
+        p.summary.profile.iter().rev().map(|q| [length - q[0], q[1]]).collect()
+    } else {
+        p.summary.profile.clone()
+    };
+    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 64.0), Sense::hover());
+    draw::profile(ui.painter(), &profile, rect, true);
+    for n in p.notes.iter().filter(|n| n.grade == 1) {
+        let x = rect.left() + (n.start / length) as f32 * rect.width();
+        ui.painter().line_segment(
+            [pos2(x, rect.bottom() - 6.0), pos2(x, rect.bottom())],
+            Stroke::new(2.0, theme::ROAD),
+        );
+    }
+    if let Some(n) = app.note.and_then(|k| p.notes.get(k)) {
+        let x = rect.left() + (n.start / length) as f32 * rect.width();
+        ui.painter().line_segment(
+            [pos2(x, rect.top()), pos2(x, rect.bottom())],
+            Stroke::new(2.0, theme::MARK),
+        );
+    }
+    if app.stage.settings.ways == Ways::Both {
+        ui.label(
+            theme::muted(t(
+                "En el sentido marcado; el otro, al revés.",
+                "As marked; the other way reads backwards.",
+            ))
+            .size(14.0),
+        );
+    }
+    ui.add_space(4.0);
     egui::ScrollArea::vertical()
         .auto_shrink(false)
         .show_rows(ui, row_h, p.notes.len(), |ui, range| {
@@ -301,8 +353,58 @@ fn map(app: &mut App, ui: &mut egui::Ui) {
         theme::MUTED,
     );
     if changed {
-        app.replan(&ctx);
+        app.changed(&ctx);
     }
+    search_box(app, rect, &ctx);
+}
+
+/// A search box in the map's top-left corner: type a place, press Enter, pick a result.
+fn search_box(app: &mut App, map: Rect, ctx: &egui::Context) {
+    egui::Area::new(egui::Id::unique("search"))
+        .fixed_pos(map.min + vec2(16.0, 16.0))
+        .order(egui::Order::Foreground)
+        .show(ctx, |ui| {
+            egui::Frame::new()
+                .fill(theme::BOX)
+                .stroke(Stroke::new(theme::BORDER, theme::INK))
+                .inner_margin(egui::Margin::symmetric(10, 8))
+                .show(ui, |ui| {
+                    ui.set_width(300.0);
+                    let field = ui.add(
+                        egui::TextEdit::singleline(&mut app.search.text)
+                            .hint_text(t("Buscar un lugar o una carretera", "Search for a place or a road"))
+                            .frame(egui::Frame::NONE)
+                            .desired_width(f32::INFINITY),
+                    );
+                    if field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+                        app.search.start(ctx);
+                    }
+                    if app.search.busy {
+                        ui.label(theme::muted(t("Buscando…", "Searching…")));
+                    }
+                    if let Some(e) = &app.search.error {
+                        ui.label(egui::RichText::new(e.as_str()).color(theme::ROAD).size(14.0));
+                    }
+                    let mut picked = None;
+                    for (k, p) in app.search.results.iter().enumerate() {
+                        ui.separator();
+                        let short: String = p.name.chars().take(80).collect();
+                        if ui
+                            .add(egui::Label::new(short).sense(Sense::click()))
+                            .on_hover_cursor(egui::CursorIcon::PointingHand)
+                            .clicked()
+                        {
+                            picked = Some(k);
+                        }
+                    }
+                    if let Some(k) = picked {
+                        let at = app.search.results[k].at;
+                        app.map.center_at(lat_lon(at.lat, at.lon));
+                        let _ = app.map.set_zoom(14.0);
+                        app.search.clear();
+                    }
+                });
+        });
 }
 
 /// Start (open circle), finish (filled) and numbered vias.
@@ -342,16 +444,21 @@ fn interact(app: &mut App, response: &egui::Response, projector: &Projector) -> 
         app.dragging = app.hover_point;
     }
     if let (Some(k), Some(q)) = (app.dragging, response.interact_pointer_pos()) {
-        app.stage.waypoints[k] = to_wp(q);
+        match app.stage.waypoints.get_mut(k) {
+            Some(w) => *w = to_wp(q),
+            None => app.dragging = None,
+        }
     }
     if response.drag_stopped() && app.dragging.take().is_some() {
         return true;
     }
     if response.secondary_clicked()
         && let Some(k) = app.hover_point
+        && k < app.stage.waypoints.len()
     {
         app.stage.waypoints.remove(k);
         app.hover_point = None;
+        app.dragging = None;
         return true;
     }
     if response.clicked()
@@ -360,12 +467,8 @@ fn interact(app: &mut App, response: &egui::Response, projector: &Projector) -> 
     {
         let wp = to_wp(q);
         let w = &mut app.stage.waypoints;
-        if w.len() < 2 {
-            w.push(wp);
-        } else {
-            let k = best_insert(w, wp);
-            w.insert(k, wp);
-        }
+        let k = if w.len() < 2 { w.len() } else { best_insert(w, wp) };
+        w.insert(k, wp);
         return w.len() >= 2;
     }
     false
@@ -380,16 +483,19 @@ fn nearest(pos: &[Pos2], q: Pos2) -> Option<usize> {
         .map(|(k, _)| k)
 }
 
-/// Where a new via goes: between the two consecutive points it lengthens the chain least.
+/// Where a new point goes: between the two consecutive points it lengthens the chain least, or
+/// before the start or after the finish when that lengthens it less (a click past the finish
+/// extends the stage instead of folding it back).
 pub fn best_insert(w: &[[f64; 2]], p: [f64; 2]) -> usize {
     let c = p[0].to_radians().cos();
     let d = |a: [f64; 2], b: [f64; 2]| ((a[0] - b[0]).powi(2) + ((a[1] - b[1]) * c).powi(2)).sqrt();
-    (1..w.len())
-        .min_by(|&i, &j| {
-            let cost = |k: usize| d(w[k - 1], p) + d(p, w[k]) - d(w[k - 1], w[k]);
-            cost(i).total_cmp(&cost(j))
-        })
-        .unwrap_or(w.len())
+    let n = w.len();
+    let cost = |k: usize| match k {
+        0 => d(p, w[0]),
+        k if k == n => d(w[n - 1], p),
+        k => d(w[k - 1], p) + d(p, w[k]) - d(w[k - 1], w[k]),
+    };
+    (0..=n).min_by(|&i, &j| cost(i).total_cmp(&cost(j))).unwrap_or(n)
 }
 
 /// Centres and zooms the map so `route` fills `free`, a part of the map's `whole` rectangle.
@@ -478,7 +584,7 @@ fn legend(app: &mut App, ui: &mut egui::Ui) {
                     );
                 });
                 ui.add_space(10.0);
-                let ready = app.planned.is_some() && !app.planning;
+                let ready = app.planned.is_some() && !app.planning && app.plan_error.is_none();
                 ui.vertical_centered_justified(|ui| {
                     if theme::primary(ui, t("Construir el tramo", "Build the stage"), ready).clicked() {
                         app.save();
@@ -502,9 +608,14 @@ fn legend(app: &mut App, ui: &mut egui::Ui) {
                 }
             });
         });
-    if app.stage.settings.racing_line != before.racing_line {
-        // The roadbook comes from the AI's line.
-        app.replan(&ctx);
+    let now = &app.stage.settings;
+    if *now != before {
+        // What was built no longer matches.
+        app.stage.built = None;
+        // The roadbook comes from the AI's line and the way the stage is driven.
+        if now.racing_line != before.racing_line || now.ways != before.ways {
+            app.replan(&ctx);
+        }
     }
 }
 
@@ -538,5 +649,12 @@ mod tests {
         let w = [[0.0, 0.0], [0.0, 1.0], [0.0, 2.0]];
         assert_eq!(best_insert(&w, [0.1, 0.5]), 1);
         assert_eq!(best_insert(&w, [0.1, 1.6]), 2);
+    }
+
+    #[test]
+    fn a_click_past_either_end_extends_the_stage() {
+        let w = [[0.0, 0.0], [0.0, 1.0]];
+        assert_eq!(best_insert(&w, [0.0, 1.5]), 2);
+        assert_eq!(best_insert(&w, [0.0, -0.4]), 0);
     }
 }

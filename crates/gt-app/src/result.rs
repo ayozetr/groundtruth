@@ -69,35 +69,45 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
             ui.horizontal(|ui| {
                 if let Some(folder) = &folder {
                     if theme::primary(ui, t("Instalar en Assetto Corsa", "Install in Assetto Corsa"), true).clicked() {
-                        app.install_message = Some(install(folder, gt_ac::install::find_ac()));
+                        app.install_message = Some(install(folder, app.ac.clone()).0);
                     }
                     if theme::secondary(ui, t("Abrir la carpeta", "Open the folder")).clicked() {
                         open_folder(folder);
                     }
+                }
+                if theme::secondary(ui, t("Volver a la ruta", "Back to the route")).clicked() {
+                    let stage = app.stage.clone();
+                    app.open(stage, ui.ctx());
                 }
                 if theme::secondary(ui, t("Tus tramos", "Your stages")).clicked() {
                     app.install_message = None;
                     app.screen = Screen::Home;
                 }
             });
-            if let Some(m) = &app.install_message {
+            if let Some(m) = app.install_message.clone() {
                 ui.add_space(12.0);
                 ui.label(m.as_str());
-                if gt_ac::install::find_ac().is_none()
-                    && let Some(folder) = &folder
-                {
-                    ui.horizontal(|ui| {
-                        ui.add(
-                            egui::TextEdit::singleline(&mut app.ac_folder)
-                                .hint_text(t("Carpeta de Assetto Corsa", "Assetto Corsa's folder"))
-                                .desired_width(360.0),
-                        );
-                        if theme::secondary(ui, t("Instalar ahí", "Install there")).clicked() {
-                            let ac = PathBuf::from(app.ac_folder.trim());
-                            app.install_message = Some(install(folder, Some(ac)));
+            }
+            // Where AC is, when Steam doesn't say: typed once, remembered.
+            if app.ac.is_none()
+                && app.install_message.is_some()
+                && let Some(folder) = &folder
+            {
+                ui.horizontal(|ui| {
+                    ui.add(
+                        egui::TextEdit::singleline(&mut app.ac_typed)
+                            .hint_text(t("Carpeta de Assetto Corsa", "Assetto Corsa's folder"))
+                            .desired_width(360.0),
+                    );
+                    if theme::secondary(ui, t("Instalar ahí", "Install there")).clicked() {
+                        let ac = PathBuf::from(app.ac_typed.trim());
+                        let (message, ok) = install(folder, Some(ac.clone()));
+                        if ok {
+                            app.remember_ac(ac);
                         }
-                    });
-                }
+                        app.install_message = Some(message);
+                    }
+                });
             }
             ui.add_space(30.0);
             ui.label(
@@ -111,17 +121,24 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         });
 }
 
-fn install(track: &Path, ac: Option<PathBuf>) -> String {
+/// Installs `track` in `ac`; says what happened, and whether it worked.
+fn install(track: &Path, ac: Option<PathBuf>) -> (String, bool) {
     let Some(ac) = ac else {
-        return t(
+        let m = t(
             "No encuentro Assetto Corsa en tus bibliotecas de Steam. Escribe abajo su carpeta.",
             "Assetto Corsa isn't in any of your Steam libraries. Type its folder below.",
-        )
-        .into();
+        );
+        return (m.into(), false);
     };
     match gt_ac::install::install(track, &ac) {
-        Ok(dest) => format!("{} {}", t("Instalada en", "Installed in"), dest.display()),
-        Err(e) => format!("{} {e:#}", t("No se pudo instalar:", "It couldn't be installed:")),
+        Ok(dest) => (
+            format!("{} {}", t("Instalada en", "Installed in"), dest.display()),
+            true,
+        ),
+        Err(e) => (
+            format!("{} {e:#}", t("No se pudo instalar:", "It couldn't be installed:")),
+            false,
+        ),
     }
 }
 

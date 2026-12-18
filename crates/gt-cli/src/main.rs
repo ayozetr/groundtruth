@@ -197,6 +197,7 @@ fn main() -> Result<()> {
                         Layouts::Both => gt_track::Directions::Both,
                     },
                     racing_line: ai_line == AiLine::Racing,
+                    cancel: None,
                 },
                 &mut print_event,
             )?;
