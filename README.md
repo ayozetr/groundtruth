@@ -35,11 +35,12 @@ attribution each one carries.
   back at the oncoming cars, kept out of buildings and trees.
 - Textures in DXT1.
 - A start grid (up to 5 cars), timing gates, a hot-lap start, invisible walls at both ends.
-- An AI line along the centreline with a speed profile, and pace hints that stop the AI after the
+- An AI racing line (minimum curvature, 1 m clear of each edge) with a speed profile, and pace
+  hints that stop the AI after the
   finish.
 - `map.png`, the UI images and `ui_track.json` for the game and Content Manager.
 
-Not yet: signs, barriers, junctions with side roads, a racing line, a GUI.
+Not yet: signs, barriers, junctions with side roads, a GUI.
 
 The track is built once in a game-neutral form and each game has its own exporter. Assetto Corsa is
 the first; Assetto Corsa Rally and AC EVO are planned.
@@ -104,6 +105,7 @@ Options for `generate`:
 | `--buildings` | `auto` | `auto` (Catastro in Spain, OSM elsewhere), `none` |
 | `--building-reach` | 150 | Buildings stand up to this far from the road |
 | `--layouts` | `forward` | `forward`, `reverse`, or `both` (an AC track with two layouts, each its own start, AI line and cameras) |
+| `--ai-line` | `racing` | `racing` (minimum curvature within the road, 1 m off each edge) or `centre` |
 | `--reach` | 250 | Metres of terrain either side of the road |
 | `--out` | `tracks` | Where track folders are written |
 | `--ac-dir` | found automatically | Assetto Corsa's install folder |

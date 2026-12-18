@@ -35,6 +35,8 @@ pub struct Options {
     pub buildings: bool,
     pub building_reach: f64,
     pub directions: gt_track::Directions,
+    /// The AI follows a racing line (true) or the centreline.
+    pub racing_line: bool,
 }
 
 /// Trees are drawn out to this distance from the camera.
@@ -582,6 +584,11 @@ pub fn generate(o: &Options) -> Result<Option<PathBuf>> {
         centreline,
         o.directions,
     )?;
+    if !o.racing_line {
+        for v in &mut track.variants {
+            v.ai = gt_track::AiPath::build_with(&v.profile, track.h_ref, false);
+        }
+    }
     let idx = terrain::StationIndex::new(&track.profile);
     let blocked = |e: f64, n: f64| {
         trunks.iter().any(|&(x, y)| (x - e).hypot(y - n) < 3.0)

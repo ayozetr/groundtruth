@@ -86,6 +86,9 @@ enum Command {
         /// Which ways to drive it: forward (from --from to --to), reverse, or both (two layouts).
         #[arg(long, value_enum, default_value = "forward")]
         layouts: Layouts,
+        /// The AI's line: racing (minimum curvature within the road, 1 m off each edge) or centre.
+        #[arg(long, value_enum, default_value = "racing")]
+        ai_line: AiLine,
     },
     /// Copy a generated track folder into Assetto Corsa.
     Install {
@@ -97,6 +100,13 @@ enum Command {
     Inspect { kn5: PathBuf },
     /// Check a generated track folder.
     Validate { track: PathBuf },
+}
+
+/// The line the AI follows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
+enum AiLine {
+    Racing,
+    Centre,
 }
 
 /// Which ways the road is driven.
@@ -145,6 +155,7 @@ fn main() -> Result<()> {
             buildings,
             building_reach,
             layouts,
+            ai_line,
         } => {
             let mut waypoints = vec![from];
             waypoints.extend(via);
@@ -172,6 +183,7 @@ fn main() -> Result<()> {
                     Layouts::Reverse => gt_track::Directions::Reverse,
                     Layouts::Both => gt_track::Directions::Both,
                 },
+                racing_line: ai_line == AiLine::Racing,
             })?;
             if install {
                 let dir = dir.ok_or_else(|| anyhow::anyhow!("--install needs the ac format"))?;
