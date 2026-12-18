@@ -8,8 +8,10 @@ use egui::{Color32, Stroke};
 use std::path::{Path, PathBuf};
 
 pub fn show(app: &mut App, ui: &mut egui::Ui) {
+    // The map takes a third of the window, within reason.
+    let map_w = (ui.available_width() * 0.32).clamp(300.0, 640.0);
     egui::Panel::left("card-map")
-        .exact_size(400.0)
+        .exact_size(map_w)
         .resizable(false)
         .frame(egui::Frame::new().fill(theme::INK))
         .show(ui, |ui| {
@@ -66,7 +68,9 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                 });
             ui.add_space(26.0);
             let folder = app.stage.built.as_ref().map(|b| b.folder.clone());
-            ui.horizontal(|ui| {
+            // Wrapped, so a narrow window puts the last buttons on a second row.
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing.y = 8.0;
                 if let Some(folder) = &folder {
                     if theme::primary(ui, t("Instalar en Assetto Corsa", "Install in Assetto Corsa"), true).clicked() {
                         app.install_message = Some(install(folder, app.ac.clone()).0);

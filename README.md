@@ -204,7 +204,9 @@ Lat(28.41,28.42) Long(-16.40,-16.39) to check MDT05 reading, `GT_TEST_PNOA` to a
 
 The app's own tests (`crates/gt-app/src/ui_tests.rs`) drive it headless with `egui_kittest`, as a
 user would: opening, the editor and its legend, opening and deleting a saved stage, the result's
-install buttons, cancelling a build, undo. They need no network and keep to a folder of their own.
+install buttons, cancelling a build, undo; and every screen at 960 x 640 (the smallest window),
+1280 x 800, 1920 x 1080 and 2560 x 1440, checking that no control runs off the window or sits on
+another. They need no network and keep to a folder of their own.
 
 ## Documentation
 

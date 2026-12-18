@@ -9,7 +9,7 @@ use egui::{Align2, Color32, DragPanButtons, FontId, Pos2, Rect, Sense, Shape, St
 use walkers::{Map, Projector, lat_lon};
 
 /// The legend's width, in points.
-const LEGEND_W: f32 = 300.0;
+pub const LEGEND_W: f32 = 300.0;
 /// How close the pointer must be to a waypoint to pick it up, in pixels.
 const PICK_PX: f32 = 12.0;
 
@@ -140,7 +140,8 @@ fn points(app: &mut App, ui: &mut egui::Ui, ctx: &egui::Context) {
     let n = app.stage.waypoints.len();
     let mut remove = None;
     egui::ScrollArea::vertical()
-        .max_height(ui.available_height() - 90.0)
+        // Room below for the undo button and two or three lines of help.
+        .max_height(ui.available_height() - 130.0)
         .show(ui, |ui| {
             for k in 0..n {
                 let [lat, lon] = app.stage.waypoints[k];
@@ -426,6 +427,14 @@ fn basemap_switch(app: &mut App, map: Rect, ctx: &egui::Context) {
 }
 
 /// A search box in the map's top-left corner: type a place, press Enter, pick a result.
+/// The search box's width on a map `map_w` wide: up to 300, leaving the legend its room.
+pub fn search_width(map_w: f32) -> f32 {
+    // The legend: its width, its frame and its 18 px from the edge; then the box's own 16 px
+    // margin and frame, and a clear gap between the two.
+    let legend = LEGEND_W + 36.0 + 18.0;
+    (map_w - legend - 16.0 - 20.0 - 24.0).clamp(150.0, 300.0)
+}
+
 fn search_box(app: &mut App, map: Rect, ctx: &egui::Context) {
     egui::Area::new(egui::Id::unique("search"))
         .fixed_pos(map.min + vec2(16.0, 16.0))
@@ -436,7 +445,8 @@ fn search_box(app: &mut App, map: Rect, ctx: &egui::Context) {
                 .stroke(Stroke::new(theme::BORDER, theme::INK))
                 .inner_margin(egui::Margin::symmetric(10, 8))
                 .show(ui, |ui| {
-                    ui.set_width(300.0);
+                    // Narrower when the map is, so it never runs under the legend.
+                    ui.set_width(search_width(map.width()));
                     let field = ui.add(
                         egui::TextEdit::singleline(&mut app.search.text)
                             .hint_text(t("Buscar un lugar o una carretera", "Search for a place or a road"))
@@ -603,6 +613,7 @@ fn legend(app: &mut App, ui: &mut egui::Ui) {
         .show(&ctx, |ui| {
             theme::legend_frame().show(ui, |ui| {
                 ui.set_width(LEGEND_W);
+                ui.set_max_width(LEGEND_W);
                 ui.label(theme::heading(t("Qué lleva la pista", "What the track has"), 20.0));
                 ui.add_space(6.0);
                 let app_has_evo = app.evo.is_some();
@@ -657,10 +668,7 @@ fn legend(app: &mut App, ui: &mut egui::Ui) {
                     swatch_row(ui, theme::INK, |ui| {
                         ui.checkbox(
                             &mut s.evo,
-                            t(
-                                "También para Assetto Corsa EVO (en pruebas)",
-                                "Also for Assetto Corsa EVO (experimental)",
-                            ),
+                            t("También para EVO (en pruebas)", "Also for EVO (experimental)"),
                         );
                     });
                 }

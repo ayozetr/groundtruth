@@ -117,7 +117,7 @@ fn a_new_stage_opens_the_editor_with_its_legend() {
     h.get_by_label("Build the stage");
     h.get_by_label("Guardrails and walls");
     // No EVO on this machine: no EVO option.
-    assert!(h.query_by_label_contains("Assetto Corsa EVO").is_none());
+    assert!(h.query_by_label_contains("for EVO").is_none());
     // A route needs two points: building isn't offered yet.
     assert!(app(&mut h).stage.waypoints.is_empty());
 }
@@ -137,7 +137,7 @@ fn the_evo_option_shows_when_evo_is_there() {
     h.run();
     h.get_by_label("Mark a new stage").click();
     h.run();
-    h.get_by_label("Also for Assetto Corsa EVO (experimental)").click();
+    h.get_by_label("Also for EVO (experimental)").click();
     h.run();
     assert!(app(&mut h).stage.settings.evo);
 }
@@ -237,4 +237,94 @@ fn undo_brings_back_the_points() {
     a.stage.waypoints.push([28.4, -16.3]);
     a.undo(&ctx);
     assert!(a.stage.waypoints.is_empty());
+}
+
+/// Every screen at the smallest window the app allows, a laptop's, a desktop's and a large one:
+/// no control runs off the window sideways (lists scroll, so up and down is theirs), and no two
+/// controls sit on each other.
+#[test]
+fn no_screen_spills_or_overlaps_at_any_window_size() {
+    use egui::accesskit::Role;
+    use egui_kittest::kittest::{NodeT, by};
+    let (_turn, dir) = fresh_data();
+    let folder = dir.join("tracks").join("gt_test_stage");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.with_extension("kspkg"), b"package").unwrap();
+    let interactive = |r: Role| {
+        matches!(
+            r,
+            Role::Button | Role::CheckBox | Role::ComboBox | Role::TextInput | Role::Link | Role::SpinButton
+        )
+    };
+    for (w, h) in [(960.0, 640.0), (1280.0, 800.0), (1920.0, 1080.0), (2560.0, 1440.0)] {
+        for screen in [Screen::Home, Screen::Editor, Screen::Building, Screen::Result] {
+            let game = gt_evo::game::Game {
+                dir: dir.clone(),
+                schemas: dir.join("x.exe"),
+                mods: dir.join("mods"),
+            };
+            let mut hn = Harness::builder().with_size(vec2(w, h)).build_ui_state(
+                |ui, s: &mut Ui| {
+                    let env = s.env.take();
+                    let app = s
+                        .app
+                        .get_or_insert_with(|| App::with(ui.ctx(), env.expect("first frame")));
+                    app.draw(ui);
+                },
+                Ui {
+                    env: Some(Env {
+                        evo: Some(Arc::new(game)),
+                        ..offline()
+                    }),
+                    app: None,
+                },
+            );
+            hn.run();
+            {
+                let a = app(&mut hn);
+                a.stage = saved_stage();
+                a.library = library::load_all();
+                a.stage.built = Some(Built {
+                    folder: folder.clone(),
+                    kn5_mb: 29.7,
+                    grid: 5,
+                });
+                a.build_started = Some(std::time::Instant::now());
+                a.install_message = Some("Installed in C:\\Program Files (x86)\\Steam\\steamapps\\common\\assettocorsa\\content\\tracks\\gt_test_stage".into());
+                a.screen = screen;
+            }
+            hn.run();
+            let nodes: Vec<(String, egui::Rect)> = hn
+                .query_all(by().predicate(|n| interactive(n.role())))
+                .map(|n| (n.accesskit_node().label().unwrap_or_default(), n.rect()))
+                .collect();
+            assert!(!nodes.is_empty(), "{screen:?} at {w}x{h} has no controls");
+            for (label, r) in &nodes {
+                assert!(
+                    r.left() >= -0.5 && r.right() <= w + 0.5,
+                    "{screen:?} at {w}x{h}: {label:?} runs off the window ({r:?})"
+                );
+            }
+            for (i, (la, a)) in nodes.iter().enumerate() {
+                for (lb, b) in &nodes[i + 1..] {
+                    let overlap = a.intersect(*b);
+                    let nested = a.contains_rect(*b) || b.contains_rect(*a);
+                    assert!(
+                        nested || overlap.width() <= 1.0 || overlap.height() <= 1.0,
+                        "{screen:?} at {w}x{h}: {la:?} and {lb:?} overlap ({a:?}, {b:?})"
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn the_search_box_leaves_the_legend_room() {
+    use crate::editor::search_width;
+    // The smallest window: 960 wide less the 320 px side panel.
+    let map = 640.0;
+    let legend_left = map - 18.0 - (crate::editor::LEGEND_W + 36.0);
+    assert!(16.0 + search_width(map) + 20.0 + 12.0 <= legend_left);
+    assert_eq!(search_width(2000.0), 300.0);
 }
