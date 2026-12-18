@@ -88,6 +88,105 @@ pub fn to_next(n: &Note) -> String {
         .unwrap_or_default()
 }
 
+/// Why a route couldn't be found, said so the user knows what to do. The planner explains in
+/// English; its usual reasons are matched here, anything else is shown as it came.
+pub fn plan_error(e: &str) -> String {
+    plan_error_in(lang(), e)
+}
+
+fn plan_error_in(lang: Lang, e: &str) -> String {
+    // The number after `before` and up to the next space.
+    let number_after = |before: &str| -> Option<String> {
+        let rest = e.split_once(before)?.1;
+        Some(rest.split_whitespace().next()?.to_string())
+    };
+    let es = lang == Lang::Es;
+    if e.contains("no road within") {
+        let near = number_after("nearest is ").unwrap_or_default();
+        let max = number_after("no road within ").unwrap_or_default();
+        return if es {
+            format!("un punto está a {near} m de la carretera más cercana. Acércalo a menos de {max} m de una.")
+        } else {
+            format!("a point is {near} m from the nearest road. Move it within {max} m of one.")
+        };
+    }
+    if e.contains("a stage can span at most") {
+        let km = number_after("the points are ").unwrap_or_default();
+        return if es {
+            format!("los puntos están a {km} km; un tramo puede abarcar como mucho 50 km.")
+        } else {
+            format!("the points are {km} km apart; a stage can span at most 50 km.")
+        };
+    }
+    if e.contains("a track needs at least") {
+        let m = number_after("the route is ").unwrap_or_default();
+        return if es {
+            format!("la ruta mide {m} m y una pista necesita al menos 400. Aleja la llegada.")
+        } else {
+            format!("the route is {m} m long and a track needs at least 400. Move the finish further.")
+        };
+    }
+    if e.contains("no road connects") {
+        return t_in(
+            lang,
+            "ninguna carretera une los puntos dentro de la zona. Prueba con puntos más cercanos entre sí.",
+            "no road joins the points within the area. Try points closer together.",
+        )
+        .into();
+    }
+    if e.contains("snap to the same point") {
+        return t_in(
+            lang,
+            "los dos puntos caen en el mismo sitio de la carretera.",
+            "both points land on the same spot of the road.",
+        )
+        .into();
+    }
+    e.to_string()
+}
+
+fn t_in(lang: Lang, es: &'static str, en: &'static str) -> &'static str {
+    match lang {
+        Lang::Es => es,
+        Lang::En => en,
+    }
+}
+
+/// A roadbook as plain text, one bend a line: distance from the start (km), the note, metres to
+/// the next.
+pub fn roadbook(name: &str, timed_m: f64, notes: &[Note]) -> String {
+    roadbook_in(lang(), name, timed_m, notes)
+}
+
+fn roadbook_in(lang: Lang, name: &str, timed_m: f64, notes: &[Note]) -> String {
+    let (timed, made) = match lang {
+        Lang::Es => (
+            "km cronometrados",
+            "Notas sacadas de la trazada por Groundtruth; no sustituyen a las de un copiloto.",
+        ),
+        Lang::En => (
+            "km timed",
+            "Notes worked out from the racing line by Groundtruth; no substitute for a co-driver's.",
+        ),
+    };
+    let mut out = format!("{name}\n{} {timed}\n\n", num_in(lang, timed_m / 1000.0, 2));
+    for n in notes {
+        let next = n
+            .to_next
+            .map(|d| format!("{}", ((d / 10.0).round() * 10.0) as i64))
+            .unwrap_or_default();
+        let line = format!(
+            "{:>6}  {:<18} {next}",
+            num_in(lang, n.start / 1000.0, 2),
+            note_in(lang, n)
+        );
+        out.push_str(line.trim_end());
+        out.push('\n');
+    }
+    out.push_str(&format!("\n{made}\n"));
+    out
+}
+
 /// The build's stages as the app lists them, in order: (Spanish, English, the [`Stage`]s covered).
 pub const STAGES: [(&str, &str, &[Stage]); 8] = [
     ("Carreteras", "Roads", &[Stage::Roads]),
@@ -243,6 +342,45 @@ mod tests {
         assert_eq!(event_in(Lang::Es, &tick), "Tesela 50 de 78");
         assert_eq!(event_in(Lang::En, &tick), "50 of 78");
         assert_eq!(event_in(Lang::En, &ev(Stage::Ac, "validation ok")), "Validation ok");
+    }
+
+    #[test]
+    fn a_roadbook_reads_line_by_line() {
+        let n = |start: f64, grade, to_next| Note {
+            start,
+            end: start + 20.0,
+            grade,
+            side: Side::Left,
+            to_next,
+        };
+        let text = roadbook_in(
+            Lang::Es,
+            "Cuesta Las Tablas",
+            6600.0,
+            &[n(150.0, 5, Some(34.0)), n(204.0, 1, None)],
+        );
+        let lines: Vec<&str> = text.lines().collect();
+        assert_eq!(lines[0], "Cuesta Las Tablas");
+        assert_eq!(lines[1], "6,60 km cronometrados");
+        assert_eq!(lines[3], "  0,15  5 izq              30");
+        assert_eq!(lines[4], "  0,20  horquilla izq");
+        assert!(roadbook_in(Lang::En, "X", 1000.0, &[]).contains("1.00 km timed"));
+    }
+
+    /// The planner's real messages.
+    #[test]
+    fn planning_errors_say_what_to_do() {
+        let far = "no road within 100 m of 28.379959,-16.347114 (nearest is 731 m away)";
+        assert_eq!(
+            plan_error_in(Lang::Es, far),
+            "un punto está a 731 m de la carretera más cercana. Acércalo a menos de 100 m de una."
+        );
+        assert!(plan_error_in(Lang::En, far).starts_with("a point is 731 m from"));
+        let short = "the route is 312 m long; a track needs at least 400 m";
+        assert!(plan_error_in(Lang::Es, short).starts_with("la ruta mide 312 m"));
+        let wide = "the points are 73 km apart; a stage can span at most 50 km";
+        assert!(plan_error_in(Lang::Es, wide).contains("73 km"));
+        assert_eq!(plan_error_in(Lang::Es, "GET x: HTTP 503"), "GET x: HTTP 503");
     }
 
     #[test]

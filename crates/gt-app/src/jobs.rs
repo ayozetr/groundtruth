@@ -19,6 +19,8 @@ pub struct Planned {
     pub notes: Vec<Note>,
     /// For each note, where it starts on the map.
     pub note_at: Vec<LatLon>,
+    /// From the start gate to the finish gate.
+    pub timed_m: f64,
 }
 
 pub enum Msg {
@@ -111,11 +113,14 @@ fn planned(plan: Plan, o: &Options, ways: Ways) -> Box<Planned> {
         p
     };
     let line = gt_track::AiPath::build_with(driven, plan.h_ref, o.racing_line);
-    let notes = pacenotes::notes(&line);
+    // As the co-driver reads them: from the start gate to the finish gate.
+    let start = gt_track::layout::START_GATE_M;
+    let finish = driven.length() - gt_track::layout::runoff(driven.length());
+    let notes = pacenotes::timed(&pacenotes::notes(&line), start, finish);
     let note_at = notes
         .iter()
         .map(|n| {
-            let i = driven.s.partition_point(|&s| s < n.start).min(driven.len() - 1);
+            let i = driven.s.partition_point(|&s| s < n.start + start).min(driven.len() - 1);
             plan.frame.to_latlon(driven.east[i], driven.north[i])
         })
         .collect();
@@ -125,6 +130,7 @@ fn planned(plan: Plan, o: &Options, ways: Ways) -> Box<Planned> {
         summary,
         notes,
         note_at,
+        timed_m: finish - start,
     })
 }
 

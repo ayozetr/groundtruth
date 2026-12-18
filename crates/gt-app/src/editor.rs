@@ -14,6 +14,11 @@ const LEGEND_W: f32 = 300.0;
 const PICK_PX: f32 = 12.0;
 
 pub fn show(app: &mut App, ui: &mut egui::Ui) {
+    // Ctrl+Z undoes a change to the points, unless a text field is taking the keys.
+    let typing = ui.ctx().memory(|m| m.focused().is_some());
+    if !typing && ui.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::Z)) {
+        app.undo(ui.ctx());
+    }
     side_panel(app, ui);
     egui::CentralPanel::default()
         .frame(egui::Frame::new().fill(theme::PAPER))
@@ -161,12 +166,20 @@ fn points(app: &mut App, ui: &mut egui::Ui, ctx: &egui::Context) {
             }
         });
     if let Some(k) = remove {
+        app.remember();
         app.stage.waypoints.remove(k);
         app.dragging = None;
         app.hover_point = None;
         app.changed(ctx);
     }
     ui.add_space(8.0);
+    if ui
+        .add_enabled(!app.history.is_empty(), egui::Button::new(t("Deshacer", "Undo")))
+        .on_hover_text("Ctrl+Z")
+        .clicked()
+    {
+        app.undo(ctx);
+    }
     ui.label(theme::muted(if n < 2 {
         ""
     } else {
@@ -191,20 +204,30 @@ fn roadbook(app: &mut App, ui: &mut egui::Ui) {
     };
     let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 64.0), Sense::hover());
     draw::profile(ui.painter(), &profile, rect, true);
+    // Notes count from the start gate; the profile is the whole road.
+    let gate = gt_track::layout::START_GATE_M;
     for n in p.notes.iter().filter(|n| n.grade == 1) {
-        let x = rect.left() + (n.start / length) as f32 * rect.width();
+        let x = rect.left() + ((n.start + gate) / length) as f32 * rect.width();
         ui.painter().line_segment(
             [pos2(x, rect.bottom() - 6.0), pos2(x, rect.bottom())],
             Stroke::new(2.0, theme::ROAD),
         );
     }
     if let Some(n) = app.note.and_then(|k| p.notes.get(k)) {
-        let x = rect.left() + (n.start / length) as f32 * rect.width();
+        let x = rect.left() + ((n.start + gate) / length) as f32 * rect.width();
         ui.painter().line_segment(
             [pos2(x, rect.top()), pos2(x, rect.bottom())],
             Stroke::new(2.0, theme::MARK),
         );
     }
+    ui.label(
+        theme::muted(format!(
+            "{} {}",
+            km(p.timed_m),
+            t("cronometrados, de la salida a la meta", "timed, start gate to finish")
+        ))
+        .size(14.0),
+    );
     if app.stage.settings.ways == Ways::Both {
         ui.label(
             theme::muted(t(
@@ -214,6 +237,18 @@ fn roadbook(app: &mut App, ui: &mut egui::Ui) {
             .size(14.0),
         );
     }
+    if ui
+        .add(egui::Button::new(theme::muted(t("Exportar a texto…", "Export as text…")).size(14.0)).frame(false))
+        .on_hover_text(t("Para imprimirlo o pasarlo", "To print it or pass it on"))
+        .clicked()
+    {
+        let text = text::roadbook(&app.stage.name, p.timed_m, &p.notes);
+        match crate::library::save_roadbook(&app.stage.id, &text) {
+            Ok(path) => crate::library::open_path(&path),
+            Err(e) => app.plan_error = Some(format!("{e:#}")),
+        }
+    }
+    let Some(p) = &app.planned else { return };
     ui.add_space(4.0);
     egui::ScrollArea::vertical()
         .auto_shrink(false)
@@ -473,6 +508,7 @@ fn interact(app: &mut App, response: &egui::Response, projector: &Projector) -> 
         [p.y(), p.x()]
     };
     if response.drag_started() && app.hover_point.is_some() {
+        app.remember();
         app.dragging = app.hover_point;
     }
     if let (Some(k), Some(q)) = (app.dragging, response.interact_pointer_pos()) {
@@ -488,6 +524,7 @@ fn interact(app: &mut App, response: &egui::Response, projector: &Projector) -> 
         && let Some(k) = app.hover_point
         && k < app.stage.waypoints.len()
     {
+        app.remember();
         app.stage.waypoints.remove(k);
         app.hover_point = None;
         app.dragging = None;
@@ -500,6 +537,8 @@ fn interact(app: &mut App, response: &egui::Response, projector: &Projector) -> 
         let wp = to_wp(q);
         let w = &mut app.stage.waypoints;
         let k = if w.len() < 2 { w.len() } else { best_insert(w, wp) };
+        app.remember();
+        let w = &mut app.stage.waypoints;
         w.insert(k, wp);
         return w.len() >= 2;
     }

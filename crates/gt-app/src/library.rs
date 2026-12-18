@@ -132,6 +132,28 @@ pub fn delete(id: &str) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// Writes a stage's roadbook as `<data>/roadbooks/<id>.txt` and returns where.
+pub fn save_roadbook(id: &str, text: &str) -> anyhow::Result<PathBuf> {
+    anyhow::ensure!(gt_build::valid_id(id), "the stage id {id:?} is not a plain name");
+    let dir = data_dir().join("roadbooks");
+    std::fs::create_dir_all(&dir)?;
+    let path = dir.join(format!("{id}.txt"));
+    std::fs::write(&path, text)?;
+    Ok(path)
+}
+
+/// Opens a file or folder with the system's default program.
+pub fn open_path(path: &Path) {
+    let opener = if cfg!(windows) {
+        "explorer"
+    } else if cfg!(target_os = "macos") {
+        "open"
+    } else {
+        "xdg-open"
+    };
+    let _ = std::process::Command::new(opener).arg(path).spawn();
+}
+
 pub fn now() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)

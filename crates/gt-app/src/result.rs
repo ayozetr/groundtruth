@@ -72,7 +72,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                         app.install_message = Some(install(folder, app.ac.clone()).0);
                     }
                     if theme::secondary(ui, t("Abrir la carpeta", "Open the folder")).clicked() {
-                        open_folder(folder);
+                        crate::library::open_path(folder);
                     }
                 }
                 if theme::secondary(ui, t("Volver a la ruta", "Back to the route")).clicked() {
@@ -140,15 +140,4 @@ fn install(track: &Path, ac: Option<PathBuf>) -> (String, bool) {
             false,
         ),
     }
-}
-
-fn open_folder(path: &Path) {
-    let opener = if cfg!(windows) {
-        "explorer"
-    } else if cfg!(target_os = "macos") {
-        "open"
-    } else {
-        "xdg-open"
-    };
-    let _ = std::process::Command::new(opener).arg(path).spawn();
 }

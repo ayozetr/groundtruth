@@ -67,6 +67,25 @@ pub fn notes(ai: &AiPath) -> Vec<Note> {
     out
 }
 
+/// The notes of the timed stage only, as a co-driver reads them: those from the start gate at
+/// `start` to the finish gate at `finish` (road distances), measured from the start gate. A bend
+/// across a gate is kept, its distance clamped to it.
+pub fn timed(notes: &[Note], start: f64, finish: f64) -> Vec<Note> {
+    let mut out: Vec<Note> = notes
+        .iter()
+        .filter(|n| n.end >= start && n.start <= finish)
+        .map(|n| Note {
+            start: (n.start - start).max(0.0),
+            end: (n.end.min(finish) - start).max(0.0),
+            ..n.clone()
+        })
+        .collect();
+    if let Some(last) = out.last_mut() {
+        last.to_next = None;
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -117,6 +136,32 @@ mod tests {
         assert_eq!((n[1].grade, n[1].side, n[1].is_long()), (1, Side::Right, false));
         assert_eq!(n[0].to_next, Some(80.0));
         assert_eq!(n[1].to_next, None);
+    }
+
+    #[test]
+    fn timed_notes_start_at_the_gate_and_stop_at_the_finish() {
+        let note = |start: f64, end: f64| Note {
+            start,
+            end,
+            grade: 3,
+            side: Side::Left,
+            to_next: Some(10.0),
+        };
+        // Behind the start, across it, inside, across the finish, after it.
+        let all = [
+            note(10.0, 30.0),
+            note(40.0, 60.0),
+            note(200.0, 220.0),
+            note(890.0, 910.0),
+            note(950.0, 960.0),
+        ];
+        let t = timed(&all, 50.0, 900.0);
+        assert_eq!(
+            t.iter().map(|n| (n.start, n.end)).collect::<Vec<_>>(),
+            [(0.0, 10.0), (150.0, 170.0), (840.0, 850.0)]
+        );
+        assert_eq!(t.last().unwrap().to_next, None);
+        assert_eq!(t[0].to_next, Some(10.0));
     }
 
     #[test]

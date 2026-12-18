@@ -70,6 +70,8 @@ pub struct App {
     /// A stage the user asked to delete, waiting for them to confirm.
     pub confirm_delete: Option<Stage>,
     pub search: crate::search::Search,
+    /// The points before each change, newest last, for undo.
+    pub history: Vec<Vec<[f64; 2]>>,
 }
 
 impl App {
@@ -110,6 +112,7 @@ impl App {
             prefs,
             confirm_delete: None,
             search: Default::default(),
+            history: Vec::new(),
         }
     }
 
@@ -126,6 +129,7 @@ impl App {
         self.hover_point = None;
         self.tab = SideTab::Points;
         self.install_message = None;
+        self.history.clear();
         self.screen = Screen::Editor;
         if let Some(p) = self.stage.waypoints.first().copied().or_else(|| {
             self.library
@@ -148,6 +152,24 @@ impl App {
         } else {
             self.map.center_at(walkers::lat_lon(40.2, -3.7));
             let _ = self.map.set_zoom(6.0);
+        }
+    }
+
+    /// Keeps the points as they are, before they change.
+    pub fn remember(&mut self) {
+        self.history.push(self.stage.waypoints.clone());
+        if self.history.len() > 50 {
+            self.history.remove(0);
+        }
+    }
+
+    /// Puts the points back as they were before the last change.
+    pub fn undo(&mut self, ctx: &egui::Context) {
+        if let Some(points) = self.history.pop() {
+            self.stage.waypoints = points;
+            self.dragging = None;
+            self.hover_point = None;
+            self.changed(ctx);
         }
     }
 
@@ -265,7 +287,7 @@ impl App {
                         }
                         Err(e) => {
                             self.planned = None;
-                            self.plan_error = Some(e);
+                            self.plan_error = Some(crate::text::plan_error(&e));
                         }
                     }
                 }
