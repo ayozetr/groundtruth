@@ -467,6 +467,8 @@ pub fn read(data: &[u8]) -> Result<ReadKn5> {
     }
     let mut nodes = Vec::new();
     fn node(r: &mut R, depth: usize, out: &mut Vec<ReadNode>) -> Result<()> {
+        // Real tracks nest a handful of levels; a deep chain in a crafted file would overflow the stack.
+        anyhow::ensure!(depth < 256, "KN5 nodes nested deeper than 256 levels");
         let (class, name, children) = (r.i32()?, r.str()?, r.i32()?);
         r.u8()?;
         let mut n = ReadNode {

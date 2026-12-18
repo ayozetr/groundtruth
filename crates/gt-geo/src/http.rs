@@ -122,7 +122,11 @@ impl Client {
     pub fn get_range(&self, kind: &str, url: &str, start: u64, len: u64) -> Result<Vec<u8>> {
         let path = self.cache_path(kind, &format!("{url}#{start}+{len}"));
         if let Ok(b) = std::fs::read(&path) {
-            return Ok(b);
+            if b.len() as u64 == len {
+                return Ok(b);
+            }
+            // A cut-short file from an older version: fetch it again.
+            let _ = std::fs::remove_file(&path);
         }
         let mut resp = self
             .agent
@@ -201,7 +205,10 @@ fn write_atomic(path: &Path, data: &[u8]) -> Result<()> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;
     }
-    let tmp = path.with_extension("part");
+    // Unique per writer: two threads fetching the same thing mustn't share a temporary file.
+    static COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let n = COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let tmp = path.with_extension(format!("{}-{n}.part", std::process::id()));
     std::fs::write(&tmp, data).with_context(|| format!("writing {}", tmp.display()))?;
     std::fs::rename(&tmp, path)?;
     Ok(())

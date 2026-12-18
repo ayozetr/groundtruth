@@ -7,6 +7,18 @@ use anyhow::{Context, Result};
 use std::collections::HashMap;
 use std::io::{Read, Seek, SeekFrom};
 use tiff::decoder::{Decoder, Limits};
+
+/// The largest COG tile side accepted (WorldCover's are 1024).
+const MAX_TILE_SIDE: u32 = 4096;
+
+/// Generous but bounded: a Copernicus tile is 3600 x 3600 floats (52 MB).
+pub(crate) fn tiff_limits() -> Limits {
+    let mut l = Limits::default();
+    l.decoding_buffer_size = 256 << 20;
+    l.ifd_value_size = 64 << 20;
+    l.intermediate_buffer_size = 256 << 20;
+    l
+}
 use tiff::tags::Tag;
 
 /// Blocks fetched at once. A COG's header and offset tables fit in the first one or two; an image
@@ -44,6 +56,12 @@ impl<'a> RangeFile<'a> {
                 .client
                 .get_range(self.kind, &self.url, start, len)
                 .map_err(std::io::Error::other)?;
+            if data.len() as u64 != len {
+                return Err(std::io::Error::other(format!(
+                    "range {start}+{len} came back with {} bytes",
+                    data.len()
+                )));
+            }
             self.blocks.insert(k, data);
         }
         Ok(&self.blocks[&k])
@@ -104,7 +122,7 @@ pub struct Cog<'a> {
 
 impl<'a> Cog<'a> {
     pub fn open(file: RangeFile<'a>) -> Result<Self> {
-        let mut decoder = Decoder::new(file)?.with_limits(Limits::unlimited());
+        let mut decoder = Decoder::new(file)?.with_limits(tiff_limits());
         let (width, height) = decoder.dimensions()?;
         let (tile_w, tile_h) = decoder.chunk_dimensions();
         let scale = decoder.get_tag(Tag::ModelPixelScaleTag)?.into_f64_vec()?;
@@ -116,9 +134,22 @@ impl<'a> Cog<'a> {
             .skip(1)
             .any(|k| k.len() == 4 && k[0] == 1025 && k[3] == 2);
         let half = if pixel_is_point { 0.5 } else { 0.0 };
+        anyhow::ensure!(
+            scale.len() >= 2 && tie.len() >= 6,
+            "GeoTIFF without pixel scale or tiepoint"
+        );
         let (dlon, dlat) = (scale[0], scale[1]);
+        anyhow::ensure!(dlon > 0.0 && dlat > 0.0, "GeoTIFF with pixel size {dlon} x {dlat}");
+        anyhow::ensure!(
+            (1..=MAX_TILE_SIDE).contains(&tile_w) && (1..=MAX_TILE_SIDE).contains(&tile_h),
+            "unsupported COG tile size {tile_w}x{tile_h}"
+        );
         let offsets = decoder.get_tag(Tag::TileOffsets)?.into_u64_vec()?;
         let counts = decoder.get_tag(Tag::TileByteCounts)?.into_u64_vec()?;
+        anyhow::ensure!(
+            offsets.len() == counts.len(),
+            "COG tile offsets and byte counts differ in length"
+        );
         let compression = decoder.get_tag(Tag::Compression)?.into_u16()?;
         let predictor = decoder
             .find_tag(Tag::Predictor)?
@@ -171,16 +202,21 @@ impl<'a> Cog<'a> {
     fn read_tile(&mut self, index: u32) -> Result<Vec<u8>> {
         let i = index as usize;
         let (offset, count) = (*self.offsets.get(i).context("no such tile")?, self.counts[i]);
+        let size = (self.tile_w * self.tile_h) as usize;
+        // A compressed tile is never much larger than the raw one.
+        anyhow::ensure!(count <= 2 * size as u64 + 4096, "tile {index} claims {count} bytes");
         let file = self.decoder.inner();
         file.seek(SeekFrom::Start(offset))?;
         let mut raw = vec![0; count as usize];
         file.read_exact(&mut raw)?;
-        let size = (self.tile_w * self.tile_h) as usize;
         let data = if self.compression == 1 {
             raw
         } else {
+            // Read no further than one tile: a deflate bomb stops there.
             let mut out = Vec::with_capacity(size);
-            flate2::read::ZlibDecoder::new(&raw[..]).read_to_end(&mut out)?;
+            flate2::read::ZlibDecoder::new(&raw[..])
+                .take(size as u64)
+                .read_to_end(&mut out)?;
             out
         };
         anyhow::ensure!(

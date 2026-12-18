@@ -8,7 +8,7 @@ use crate::osm::BBox;
 use anyhow::{Context, Result};
 use std::collections::HashMap;
 use std::io::Cursor;
-use tiff::decoder::{Decoder, DecodingResult, Limits};
+use tiff::decoder::{Decoder, DecodingResult};
 use tiff::tags::Tag;
 
 pub const COPERNICUS_ATTRIBUTION: &str = "Elevation: Copernicus DEM GLO-30, produced using Copernicus WorldDEM-30 \
@@ -31,7 +31,7 @@ pub struct Tile {
 
 impl Tile {
     pub fn from_geotiff(bytes: &[u8]) -> Result<Self> {
-        let mut dec = Decoder::new(Cursor::new(bytes))?.with_limits(Limits::unlimited());
+        let mut dec = Decoder::new(Cursor::new(bytes))?.with_limits(crate::cog::tiff_limits());
         let (w, h) = dec.dimensions()?;
         let scale = dec.get_tag(Tag::ModelPixelScaleTag)?.into_f64_vec()?;
         let tie = dec.get_tag(Tag::ModelTiepointTag)?.into_f64_vec()?;
@@ -54,7 +54,7 @@ impl Tile {
             DecodingResult::I16(v) => v.into_iter().map(f32::from).collect(),
             _ => anyhow::bail!("unexpected DEM sample format"),
         };
-        anyhow::ensure!(z.len() == (w * h) as usize, "DEM size mismatch");
+        anyhow::ensure!(z.len() == w as usize * h as usize, "DEM size mismatch");
         Ok(Self {
             width: w as usize,
             height: h as usize,
@@ -107,7 +107,8 @@ impl Dem {
                     "copernicus",
                     &url,
                     |status, _| status == 403 || status == 404,
-                    |b| b.starts_with(b"II*\0") || b.starts_with(b"MM\0*"),
+                    // Only a tile that reads in full is cached.
+                    |b| Tile::from_geotiff(b).is_ok(),
                 )? {
                     Fetched::Body(b) => Some(Tile::from_geotiff(&b).with_context(|| format!("reading {name}"))?),
                     Fetched::Missing => None,

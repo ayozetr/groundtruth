@@ -63,7 +63,14 @@ fn copy_dir(from: &Path, to: &Path) -> Result<()> {
     for entry in std::fs::read_dir(from)? {
         let entry = entry?;
         let target = to.join(entry.file_name());
-        if entry.file_type()?.is_dir() {
+        let kind = entry.file_type()?;
+        if kind.is_symlink() {
+            // A track folder has no links; following one could copy any file on the disk into the game.
+            bail!(
+                "{} is a link; a track folder shouldn't have any",
+                entry.path().display()
+            );
+        } else if kind.is_dir() {
             copy_dir(&entry.path(), &target)?;
         } else {
             std::fs::copy(entry.path(), &target).with_context(|| format!("copying to {}", target.display()))?;
@@ -84,22 +91,81 @@ pub fn install(track: &Path, ac: &Path) -> Result<PathBuf> {
     ensure!(tracks.is_dir(), "{} has no content/tracks folder", ac.display());
     let id = track.file_name().context("track folder has no name")?;
     let dest = tracks.join(id);
+    if dest.exists() && !dest.join(MARKER).exists() {
+        bail!(
+            "{} exists and wasn't made by Groundtruth; not touching it",
+            dest.display()
+        );
+    }
+    // Copy beside it first, so a failed copy leaves the installed track as it was.
+    let staging = tracks.join(format!(".{}.installing", id.to_string_lossy()));
+    if staging.exists() {
+        std::fs::remove_dir_all(&staging)?;
+    }
+    if let Err(e) = copy_dir(track, &staging) {
+        let _ = std::fs::remove_dir_all(&staging);
+        return Err(e);
+    }
     if dest.exists() {
-        if !dest.join(MARKER).exists() {
-            bail!(
-                "{} exists and wasn't made by Groundtruth; not touching it",
-                dest.display()
-            );
-        }
         std::fs::remove_dir_all(&dest)?;
     }
-    copy_dir(track, &dest)?;
+    std::fs::rename(&staging, &dest)?;
     Ok(dest)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn scratch(name: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("gt-install-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        d
+    }
+
+    #[test]
+    fn installs_replaces_its_own_and_leaves_others() {
+        let root = scratch("replace");
+        let track = root.join("built").join("gt_x");
+        std::fs::create_dir_all(track.join("data")).unwrap();
+        std::fs::write(track.join(MARKER), "groundtruth").unwrap();
+        std::fs::write(track.join("data").join("surfaces.ini"), "v2").unwrap();
+        let ac = root.join("ac");
+        let dest = ac.join("content").join("tracks").join("gt_x");
+        std::fs::create_dir_all(&dest).unwrap();
+        std::fs::write(dest.join(MARKER), "groundtruth").unwrap();
+        std::fs::write(dest.join("stale.txt"), "old").unwrap();
+        assert_eq!(install(&track, &ac).unwrap(), dest);
+        assert_eq!(
+            std::fs::read_to_string(dest.join("data").join("surfaces.ini")).unwrap(),
+            "v2"
+        );
+        assert!(!dest.join("stale.txt").exists());
+        // Someone else's folder of the same name is never touched.
+        std::fs::remove_file(dest.join(MARKER)).unwrap();
+        assert!(install(&track, &ac).is_err());
+        assert!(dest.join("data").exists());
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_link_in_the_track_stops_the_install_and_keeps_the_old_one() {
+        let root = scratch("link");
+        let track = root.join("built").join("gt_x");
+        std::fs::create_dir_all(&track).unwrap();
+        std::fs::write(track.join(MARKER), "groundtruth").unwrap();
+        std::os::unix::fs::symlink("/etc/hostname", track.join("secret")).unwrap();
+        let ac = root.join("ac");
+        let dest = ac.join("content").join("tracks").join("gt_x");
+        std::fs::create_dir_all(&dest).unwrap();
+        std::fs::write(dest.join(MARKER), "groundtruth").unwrap();
+        std::fs::write(dest.join("kept.txt"), "installed").unwrap();
+        assert!(install(&track, &ac).is_err());
+        assert!(dest.join("kept.txt").exists());
+        assert!(!dest.join("secret").exists());
+        std::fs::remove_dir_all(&root).unwrap();
+    }
 
     #[test]
     fn reads_library_paths() {

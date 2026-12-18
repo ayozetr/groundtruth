@@ -152,7 +152,16 @@ pub fn fetch(client: &Client, bbox: BBox) -> Result<RoadData> {
 
 /// Overpass reports overload and timeouts with HTTP 200: as an HTML/XML page, or as JSON whose
 /// `remark` says the query failed (with the elements cut short). Neither is a usable answer.
+/// An answer that doesn't parse in full (missing nodes from a cut-short response) is rejected too,
+/// so it is retried rather than cached.
 pub fn reject(body: &[u8]) -> Option<String> {
+    if let Some(p) = page_problem(body) {
+        return Some(p);
+    }
+    parse(body).err().map(|e| format!("unusable Overpass answer: {e}"))
+}
+
+fn page_problem(body: &[u8]) -> Option<String> {
     let start = body.iter().position(|b| !b.is_ascii_whitespace()).map(|i| body[i]);
     if start != Some(b'{') {
         let text = String::from_utf8_lossy(&body[..body.len().min(4000)]);
@@ -282,6 +291,8 @@ mod tests {
     fn rejects_a_way_with_missing_nodes() {
         let json = br#"{"elements":[{"type":"way","id":10,"nodes":[1,2],"tags":{}}]}"#;
         assert!(parse(json).is_err());
+        // So it's retried, not cached.
+        assert!(reject(json).unwrap().contains("lacks"), "{:?}", reject(json));
     }
 
     #[test]

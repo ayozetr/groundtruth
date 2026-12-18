@@ -17,6 +17,9 @@ use crate::local::LatLon;
 use anyhow::{Context, Result};
 use std::collections::{BTreeSet, HashMap};
 
+/// The largest grid side accepted from the WCS.
+const MAX_GRID_SIDE: f64 = 8000.0;
+
 pub const MDT05_ATTRIBUTION: &str =
     "Elevation in Spain: MDT05, © Instituto Geográfico Nacional de España (CNIG), CC BY 4.0, https://www.ign.es.";
 
@@ -129,9 +132,15 @@ impl Grid {
                 .copied()
                 .with_context(|| format!("ArcGrid header lacks {k}"))
         };
-        let (ncols, nrows) = (get("ncols")? as usize, get("nrows")? as usize);
+        let (cols, rows) = (get("ncols")?, get("nrows")?);
+        // A tile is about 400 x 400; anything far larger is a bad answer, not one to allocate for.
+        anyhow::ensure!(
+            (2.0..=MAX_GRID_SIDE).contains(&cols) && (2.0..=MAX_GRID_SIDE).contains(&rows),
+            "implausible grid {cols}x{rows}"
+        );
+        let (ncols, nrows) = (cols as usize, rows as usize);
         let cell = get("cellsize")?;
-        anyhow::ensure!(ncols > 1 && nrows > 1 && cell > 0.0, "degenerate grid {ncols}x{nrows}");
+        anyhow::ensure!(cell > 0.0, "degenerate grid cell {cell}");
         let mut z = Vec::with_capacity(ncols * nrows);
         for line in first_row.into_iter().chain(lines) {
             if line.starts_with("--") {
@@ -224,7 +233,8 @@ impl Mdt05 {
             let outside = |status: u16, body: &[u8]| {
                 status == 400 && String::from_utf8_lossy(body).contains("does not intersect")
             };
-            let grid = |b: &[u8]| String::from_utf8_lossy(&b[..b.len().min(2000)]).contains("ncols");
+            // Only an answer that reads in full is cached: a truncated grid would fail every build.
+            let grid = |b: &[u8]| Grid::parse(b).is_ok();
             if let Fetched::Body(b) = client.get("mdt05", &url, outside, grid)? {
                 out.insert(
                     *t,
@@ -275,6 +285,14 @@ ncols        4\r\nnrows        3\r\nxllcorner    -16.400000000000\r\nyllcorner  
 cellsize     0.010000000000\r\n 10.000 20.000 30.000 40.000\r\n 50.000 60.000 70.000 80.000\r\n\
  90.000 100.000 0.000 120.000\r\n\r\n--wcs\r\nContent-Type: application/octet-stream\r\n\r\n<PAMDataset>\n</PAMDataset>\n\r\n\
 --wcs\r\nContent-ID: coverage/out.prj\r\n\r\nGEOGCS[\"GCS_WGS_1984\"]\r\n--wcs--\r\n";
+
+    #[test]
+    fn refuses_a_grid_too_large_to_be_real() {
+        // Before the cap this asked for 40 GB and aborted.
+        let huge = b"ncols 100000\nnrows 100000\nxllcorner 0\nyllcorner 0\ncellsize 5\n1 2 3\n";
+        let err = Grid::parse(huge).unwrap_err();
+        assert!(err.to_string().contains("implausible grid"), "{err}");
+    }
 
     #[test]
     fn parses_the_multipart_answer() {

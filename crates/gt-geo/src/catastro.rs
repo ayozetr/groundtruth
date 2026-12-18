@@ -56,7 +56,7 @@ pub fn parse(body: &[u8]) -> Result<Vec<Part>> {
         anyhow::ensure!(
             text.contains(NO_RECORDS),
             "Catastro error: {}",
-            &text[..text.len().min(400)]
+            text.chars().take(400).collect::<String>()
         );
         return Ok(Vec::new());
     }
@@ -66,8 +66,10 @@ pub fn parse(body: &[u8]) -> Result<Vec<Part>> {
         let chunk = chunk.split("</bu-ext2d:BuildingPart>").next().unwrap_or(chunk);
         let id = between(chunk, "gml:id=\"", "\"").unwrap_or_default().to_string();
         let floors: u32 = between(chunk, "<bu-ext2d:numberOfFloorsAboveGround>", "<")
-            .and_then(|v| v.trim().parse().ok())
-            .unwrap_or(0);
+            .and_then(|v| v.trim().parse::<u32>().ok())
+            .unwrap_or(0)
+            // As OSM's: nothing on these roads is taller, and a garbage value mustn't be a tower.
+            .min(60);
         let Some(exterior) = between(chunk, "<gml:exterior>", "</gml:exterior>") else {
             continue;
         };
@@ -104,10 +106,8 @@ pub fn load(
     let mut out = Vec::new();
     for (k, t) in tiles.iter().enumerate() {
         progress(k + 1, tiles.len());
-        let valid = |b: &[u8]| {
-            let head = String::from_utf8_lossy(&b[..b.len().min(4000)]).into_owned();
-            head.contains("FeatureCollection") || head.contains(NO_RECORDS)
-        };
+        // Only an answer that reads in full is cached.
+        let valid = |b: &[u8]| parse(b).is_ok();
         if let Fetched::Body(b) = client.get("catastro", &tile_url(*t), |_, _| false, valid)? {
             for part in parse(&b).with_context(|| format!("Catastro tile {t:?}"))? {
                 // A part crossing a tile edge comes back from both tiles.
@@ -148,6 +148,16 @@ mod tests {
 </bu-ext2d:BuildingPart>
 </gml:featureMember>
 </gml:FeatureCollection>"#;
+
+    #[test]
+    fn a_long_error_with_accents_is_reported_not_a_panic() {
+        // ISO-8859-1 bytes become 3-byte replacement characters; one straddles byte 400.
+        let mut body = b"<ows:ExceptionReport>".to_vec();
+        body.extend(std::iter::repeat_n(b'x', 378));
+        body.extend([0xe1, 0xe9, 0xed]);
+        let err = parse(&body).unwrap_err();
+        assert!(err.to_string().starts_with("Catastro error"), "{err}");
+    }
 
     #[test]
     fn parses_parts_latitude_first_and_skips_zero_floors() {

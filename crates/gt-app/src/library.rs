@@ -135,7 +135,9 @@ fn load_from(dir: &Path) -> Vec<Stage> {
         .flatten()
         .flatten()
         .filter(|e| e.path().extension().is_some_and(|x| x == "json"))
-        .filter_map(|e| serde_json::from_slice(&std::fs::read(e.path()).ok()?).ok())
+        .filter_map(|e| serde_json::from_slice::<Stage>(&std::fs::read(e.path()).ok()?).ok())
+        // An id that isn't a plain name is never used as a path.
+        .filter(|s| gt_build::valid_id(&s.id))
         .collect();
     out.sort_by_key(|s: &Stage| std::cmp::Reverse(s.updated));
     out
@@ -146,7 +148,11 @@ pub fn save(stage: &Stage) -> anyhow::Result<()> {
 }
 
 fn save_to(dir: &Path, stage: &Stage) -> anyhow::Result<()> {
-    anyhow::ensure!(!stage.id.is_empty(), "a stage needs an id to be saved");
+    anyhow::ensure!(
+        gt_build::valid_id(&stage.id),
+        "the stage id {:?} is not a plain name",
+        stage.id
+    );
     std::fs::create_dir_all(dir)?;
     let path = dir.join(format!("{}.json", stage.id));
     let tmp = path.with_extension("json.part");

@@ -14,7 +14,7 @@ use gt_geo::route;
 use gt_geo::{LatLon, LocalFrame};
 use gt_mesh::{Image, Kind, Mesh, Profile, Surface, road, terrain};
 use gt_track::{Meta, Track};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 /// What part of the build an [`Event`] belongs to, in the order they run.
@@ -62,6 +62,9 @@ pub struct Event {
     /// For stages that fetch in pieces: this piece and how many there are.
     pub step: Option<(usize, usize)>,
 }
+
+/// How far apart a stage's points may be.
+pub const MAX_SPAN_M: f64 = 50_000.0;
 
 pub struct Options {
     pub waypoints: Vec<LatLon>,
@@ -307,6 +310,16 @@ pub fn fill_surfaces(tagged: &[Option<Surface>]) -> Vec<Surface> {
 }
 
 /// Lowercase ASCII, digits and underscores, accents folded.
+/// Whether `id` can name a track folder: 1 to 64 of a-z, 0-9 and _. Anything else could reach
+/// outside the output folder (`..`, `/`, an absolute path) when it is joined to it, and the build
+/// clears the folder it names before writing.
+pub fn valid_id(id: &str) -> bool {
+    (1..=64).contains(&id.len())
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+}
+
 pub fn slug(name: &str) -> String {
     let mut out = String::new();
     for c in name.chars() {
@@ -326,6 +339,9 @@ pub fn slug(name: &str) -> String {
             out.push('_');
         }
     }
+    let mut out = out.trim_end_matches('_').to_string();
+    // Room for "gt_" and a "_2" the app may add, within valid_id's 64.
+    out.truncate(56);
     let out = out.trim_end_matches('_').to_string();
     if out.is_empty() {
         "groundtruth_track".into()
@@ -424,6 +440,13 @@ pub fn plan(o: &Options, progress: &mut dyn FnMut(Event)) -> Result<Plan> {
             })
             .fold(0.0, f64::max)
     };
+    // Heights and roads are loaded for the whole box: a stage is a few kilometres, not a country.
+    anyhow::ensure!(
+        span <= MAX_SPAN_M,
+        "the points are {:.0} km apart; a stage can span at most {:.0} km",
+        span / 1000.0,
+        MAX_SPAN_M / 1000.0
+    );
     let area = BBox::around(&o.waypoints, (span * 0.3).clamp(1000.0, 5000.0));
     say!(
         Roads,
@@ -517,6 +540,13 @@ pub fn plan(o: &Options, progress: &mut dyn FnMut(Event)) -> Result<Plan> {
         .map(|k| 1.0 / k.abs().max(1e-6))
         .fold(f64::MAX, f64::min);
     say!(Route, "tightest bend radius {tightest:.0} m");
+    // Said now, not after every download: the track itself refuses shorter ones.
+    anyhow::ensure!(
+        p.length() >= gt_track::layout::MIN_LENGTH_M,
+        "the route is {:.0} m long; a track needs at least {:.0} m",
+        p.length(),
+        gt_track::layout::MIN_LENGTH_M
+    );
     Ok(Plan {
         client,
         route: r,
@@ -676,6 +706,10 @@ pub fn build(o: &Options, plan: Plan, progress: &mut dyn FnMut(Event)) -> Result
         .clone()
         .unwrap_or_else(|| names.first().cloned().unwrap_or_else(|| "Real road".into()));
     let id = o.id.clone().unwrap_or_else(|| slug(&name));
+    anyhow::ensure!(
+        valid_id(&id),
+        "the track id {id:?} must be 1 to 64 lowercase letters, digits or underscores"
+    );
     let description = format!(
         "{:.1} km of real road{}{}, built by Groundtruth from OpenStreetMap and open elevation data.",
         p.length() / 1000.0,
@@ -719,7 +753,15 @@ pub fn build(o: &Options, plan: Plan, progress: &mut dyn FnMut(Event)) -> Result
     let centreline = geojson(&r, &names);
     // An existing folder in the other shape (one layout or several) would keep stale files.
     let dir = o.out.join(&id);
-    if dir.join(gt_ac::install::MARKER).exists() {
+    if dir.join(gt_ac::install::MARKER).exists() && !dir.is_symlink() {
+        // Only ever a folder directly inside the output folder.
+        let parent = dir.canonicalize()?.parent().map(Path::to_path_buf);
+        anyhow::ensure!(
+            parent.as_deref() == Some(o.out.canonicalize()?.as_path()),
+            "{} is not inside {}; not clearing it",
+            dir.display(),
+            o.out.display()
+        );
         std::fs::remove_dir_all(&dir).with_context(|| format!("clearing {}", dir.display()))?;
     }
     let mut track = Track::new(
@@ -862,6 +904,16 @@ mod tests {
         assert_eq!(f(&[None, Some(Gravel)]), vec![Gravel, Gravel]);
         assert_eq!(f(&[Some(Dirt), None]), vec![Dirt, Dirt]);
         assert_eq!(f(&[None, None]), vec![Asphalt, Asphalt]);
+    }
+
+    #[test]
+    fn ids_that_could_leave_the_output_folder_are_refused() {
+        for bad in ["", ".", "..", "../x", "/home", "a/b", "A", "pista ñ", &"a".repeat(65)] {
+            assert!(!valid_id(bad), "{bad:?}");
+        }
+        assert!(valid_id("gt_cuesta_las_tablas_2"));
+        // Every slug is a valid id, however long the name.
+        assert!(valid_id(&slug(&"Carretera muy larga ".repeat(20))));
     }
 
     #[test]
