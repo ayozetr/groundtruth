@@ -2,7 +2,8 @@
 //! into Unreal for the engine-based games.
 //!
 //! glTF is y-up, right-handed, metres: (east, north, up) becomes (east, up, -north), a rotation, so
-//! winding holds. Each node's `extras.kind` says what the mesh is (road, verge, terrain, wall).
+//! winding holds. Each node's `extras.kind` says what the mesh is (road, verge, terrain...).
+//! Invisible meshes (walls, colliders) are left out.
 //! Materials are flat colours for now.
 
 use crate::Track;
@@ -144,9 +145,12 @@ pub fn glb(track: &Track) -> Vec<u8> {
     };
     let mut meshes = Vec::new();
     let mut nodes = Vec::new();
-    for (i, m) in track.meshes.iter().enumerate() {
+    // Invisible meshes (walls, trunk colliders) are physics for the games; glTF has no hidden
+    // flag, so viewers would draw them. They stay out of the .glb.
+    for m in track.meshes.iter().filter(|m| m.renderable) {
+        let i = meshes.len();
         meshes.push(bin.mesh(m));
-        nodes.push(json!({"name": m.name, "mesh": i, "extras": {"kind": kind_name(m.kind), "surface": m.surface, "visible": m.renderable}}));
+        nodes.push(json!({"name": m.name, "mesh": i, "extras": {"kind": kind_name(m.kind), "surface": m.surface}}));
     }
     let mut materials: Vec<Value> = KINDS
         .iter()
@@ -247,7 +251,9 @@ mod tests {
         let doc: Value = serde_json::from_slice(&b[20..20 + jlen]).unwrap();
         let blen = u32::from_le_bytes(b[20 + jlen..24 + jlen].try_into().unwrap()) as usize;
         assert_eq!(doc["buffers"][0]["byteLength"], blen);
-        assert_eq!(doc["nodes"].as_array().unwrap().len(), t.meshes.len());
+        let visible = t.meshes.iter().filter(|m| m.renderable).count();
+        assert!(visible < t.meshes.len(), "the sample has hidden end walls");
+        assert_eq!(doc["nodes"].as_array().unwrap().len(), visible);
         // Every buffer view lies inside the binary chunk.
         for v in doc["bufferViews"].as_array().unwrap() {
             let end = v["byteOffset"].as_u64().unwrap() + v["byteLength"].as_u64().unwrap();
