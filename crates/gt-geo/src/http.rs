@@ -94,6 +94,57 @@ impl Client {
         Ok(Fetched::Body(body))
     }
 
+    /// The size of the file at `url` (a HEAD request's Content-Length), cached.
+    pub fn content_length(&self, kind: &str, url: &str) -> Result<u64> {
+        let path = self.cache_path(kind, &format!("{url}#length"));
+        if let Some(n) = std::fs::read_to_string(&path).ok().and_then(|t| t.trim().parse().ok()) {
+            return Ok(n);
+        }
+        let resp = self.agent.head(url).call().with_context(|| format!("HEAD {url}"))?;
+        anyhow::ensure!(
+            resp.status().as_u16() == 200,
+            "HEAD {url}: HTTP {}",
+            resp.status().as_u16()
+        );
+        let n: u64 = resp
+            .headers()
+            .get("content-length")
+            .and_then(|v| v.to_str().ok())
+            .and_then(|v| v.parse().ok())
+            .with_context(|| format!("HEAD {url}: no Content-Length"))?;
+        write_atomic(&path, n.to_string().as_bytes())?;
+        Ok(n)
+    }
+
+    /// Bytes `start..start + len` of `url` (an HTTP range request), cached per range. The answer
+    /// must be exactly that long (a short read at the end of the file is an error: callers ask for
+    /// ranges inside the file).
+    pub fn get_range(&self, kind: &str, url: &str, start: u64, len: u64) -> Result<Vec<u8>> {
+        let path = self.cache_path(kind, &format!("{url}#{start}+{len}"));
+        if let Ok(b) = std::fs::read(&path) {
+            return Ok(b);
+        }
+        let mut resp = self
+            .agent
+            .get(url)
+            .header("Range", format!("bytes={start}-{}", start + len - 1))
+            .call()
+            .with_context(|| format!("GET {url} range {start}+{len}"))?;
+        let status = resp.status().as_u16();
+        anyhow::ensure!(
+            status == 206,
+            "GET {url} range {start}+{len}: HTTP {status} (range requests unsupported?)"
+        );
+        let body = resp.body_mut().with_config().limit(BODY_LIMIT).read_to_vec()?;
+        anyhow::ensure!(
+            body.len() as u64 == len,
+            "GET {url} range {start}+{len}: got {} bytes",
+            body.len()
+        );
+        write_atomic(&path, &body)?;
+        Ok(body)
+    }
+
     /// POST a form to the first of `urls` that answers 200 with a body `reject` accepts (returns None
     /// for), retrying the set with exponential backoff while they're busy (429, 502, 503, 504, or a
     /// rejected body). Cached by the form body.

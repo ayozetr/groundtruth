@@ -289,6 +289,7 @@ name = "gt-geo"
 version = "0.1.0-dev"
 dependencies = [
  "anyhow",
+ "flate2",
  "glam",
  "serde",
  "serde_json",
@@ -303,6 +304,7 @@ version = "0.1.0-dev"
 dependencies = [
  "anyhow",
  "glam",
+ "serde",
 ]
 
 [[package]]
