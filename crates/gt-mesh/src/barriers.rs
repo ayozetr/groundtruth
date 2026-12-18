@@ -7,6 +7,7 @@
 use crate::local;
 use crate::mesh::{Kind, Mesh};
 use crate::profile::Profile;
+use crate::props::{self, Prop, PropKind};
 use crate::road::VERGE;
 use crate::terrain::StationIndex;
 use std::collections::BTreeMap;
@@ -26,6 +27,8 @@ const GATE_CLEAR_M: f64 = 6.0;
 const WALL_HEIGHT: f64 = 1.2;
 const WALL_THICK: f64 = 0.5;
 const WALL_STEP_M: f64 = 4.0;
+/// Props (a game's own guardrail and wall models) are sections of about this length.
+const PROP_STEP_M: f64 = 4.0;
 /// Walls are grouped into meshes by squares of this side.
 const CELL_M: f64 = 250.0;
 
@@ -71,6 +74,31 @@ fn clear_of(runs: Vec<(f64, f64)>, gates: &[f64]) -> Vec<(f64, f64)> {
 /// Guardrails (`barrier_rail_###`, style 0) where the ground drops beside the road, clear of the
 /// gates at the distances in `gates`.
 pub fn guardrails(p: &Profile, h_ref: f64, dem: impl Fn(f64, f64) -> f64, gates: &[f64]) -> Vec<Mesh> {
+    rail_lines(p, h_ref, dem, gates)
+        .into_iter()
+        .enumerate()
+        .map(|(k, (line, inward))| {
+            let mut m = Mesh::new(format!("barrier_rail_{k:03}"), Kind::Barrier);
+            fence(&mut m, &line, -0.15, RAIL_HEIGHT, inward);
+            m.style = 0;
+            m
+        })
+        .collect()
+}
+
+/// The same guardrails as sections a game can draw with its own model.
+pub fn guardrail_props(p: &Profile, h_ref: f64, dem: impl Fn(f64, f64) -> f64, gates: &[f64]) -> Vec<Prop> {
+    rail_lines(p, h_ref, dem, gates)
+        .iter()
+        .flat_map(|(line, _)| props::along(line, PROP_STEP_M, PropKind::Guardrail))
+        .collect()
+}
+
+/// A line of points: east, north, base height.
+type Line = Vec<(f64, f64, f64)>;
+
+/// Each guardrail's line (east, north, road height) and the way it faces the road.
+fn rail_lines(p: &Profile, h_ref: f64, dem: impl Fn(f64, f64) -> f64, gates: &[f64]) -> Vec<(Line, [f32; 3])> {
     let mut out = Vec::new();
     for side in [1.0, -1.0] {
         for (s0, s1) in clear_of(drop_runs(p, &dem, side), gates) {
@@ -86,14 +114,10 @@ pub fn guardrails(p: &Profile, h_ref: f64, dem: impl Fn(f64, f64) -> f64, gates:
                     (p.east[i] + le * off, p.north[i] + ln * off, p.height[i] - h_ref)
                 })
                 .collect();
-            let mut m = Mesh::new(format!("barrier_rail_{:03}", out.len()), Kind::Barrier);
             // Seen from the road: the toward-road side is -side times left.
             let i = stations[stations.len() / 2];
             let (le, ln) = p.left(i);
-            let inward = [(-side * le) as f32, (-side * ln) as f32, 0.0];
-            fence(&mut m, &line, -0.15, RAIL_HEIGHT, inward);
-            m.style = 0;
-            out.push(m);
+            out.push((line, [(-side * le) as f32, (-side * ln) as f32, 0.0]));
         }
     }
     out
@@ -166,37 +190,7 @@ pub fn map_barriers(
     ground: impl Fn(f64, f64) -> f64,
     reach: f64,
 ) -> Vec<Mesh> {
-    let idx = StationIndex::new(p);
-    // Pieces of each barrier that stand clear of the road, as dense lines.
-    let mut pieces: Vec<(Vec<(f64, f64)>, bool)> = Vec::new();
-    for b in barriers {
-        let mut piece: Vec<(f64, f64)> = Vec::new();
-        for w in b.line.windows(2) {
-            let len = (w[1].0 - w[0].0).hypot(w[1].1 - w[0].1);
-            let steps = (len / WALL_STEP_M).ceil().max(1.0) as usize;
-            for k in 0..=steps {
-                if k == 0 && !piece.is_empty() {
-                    continue;
-                }
-                let t = k as f64 / steps as f64;
-                let q = (w[0].0 + t * (w[1].0 - w[0].0), w[0].1 + t * (w[1].1 - w[0].1));
-                let clear = match idx.nearest(q.0, q.1, reach) {
-                    Some((i, d)) => d > p.width[i] / 2.0 + VERGE + 0.5,
-                    None => false,
-                };
-                if clear {
-                    piece.push(q);
-                } else if piece.len() >= 2 {
-                    pieces.push((std::mem::take(&mut piece), b.road_barrier));
-                } else {
-                    piece.clear();
-                }
-            }
-        }
-        if piece.len() >= 2 {
-            pieces.push((piece, b.road_barrier));
-        }
-    }
+    let pieces = map_pieces(p, barriers, reach);
     // Grouped by square and kind, so a mesh stays local and of one material.
     let mut groups: BTreeMap<(i64, i64, bool), Mesh> = BTreeMap::new();
     for (line, rail) in pieces {
@@ -239,6 +233,65 @@ pub fn map_barriers(
         out.push(m);
     }
     out
+}
+
+/// The same map walls and barriers as sections a game can draw with its own models.
+pub fn map_barrier_props(
+    p: &Profile,
+    barriers: &[MapBarrier],
+    h_ref: f64,
+    ground: impl Fn(f64, f64) -> f64,
+    reach: f64,
+) -> Vec<Prop> {
+    map_pieces(p, barriers, reach)
+        .iter()
+        .flat_map(|(line, rail)| {
+            let based: Vec<(f64, f64, f64)> = line.iter().map(|&(e, n)| (e, n, ground(e, n) - h_ref)).collect();
+            let kind = if *rail {
+                PropKind::Guardrail
+            } else {
+                PropKind::StoneWall
+            };
+            props::along(&based, PROP_STEP_M, kind)
+        })
+        .collect()
+}
+
+/// Pieces of each map barrier that stand clear of the road and its verges, as dense lines, and
+/// whether each is a road barrier.
+fn map_pieces(p: &Profile, barriers: &[MapBarrier], reach: f64) -> Vec<(Vec<(f64, f64)>, bool)> {
+    let idx = StationIndex::new(p);
+    // Pieces of each barrier that stand clear of the road, as dense lines.
+    let mut pieces: Vec<(Vec<(f64, f64)>, bool)> = Vec::new();
+    for b in barriers {
+        let mut piece: Vec<(f64, f64)> = Vec::new();
+        for w in b.line.windows(2) {
+            let len = (w[1].0 - w[0].0).hypot(w[1].1 - w[0].1);
+            let steps = (len / WALL_STEP_M).ceil().max(1.0) as usize;
+            for k in 0..=steps {
+                if k == 0 && !piece.is_empty() {
+                    continue;
+                }
+                let t = k as f64 / steps as f64;
+                let q = (w[0].0 + t * (w[1].0 - w[0].0), w[0].1 + t * (w[1].1 - w[0].1));
+                let clear = match idx.nearest(q.0, q.1, reach) {
+                    Some((i, d)) => d > p.width[i] / 2.0 + VERGE + 0.5,
+                    None => false,
+                };
+                if clear {
+                    piece.push(q);
+                } else if piece.len() >= 2 {
+                    pieces.push((std::mem::take(&mut piece), b.road_barrier));
+                } else {
+                    piece.clear();
+                }
+            }
+        }
+        if piece.len() >= 2 {
+            pieces.push((piece, b.road_barrier));
+        }
+    }
+    pieces
 }
 
 /// A stone wall along `line` (east, north, ground height): two sides and a top, `WALL_THICK` wide,

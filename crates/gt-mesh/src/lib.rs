@@ -10,6 +10,7 @@ pub mod buildings;
 pub mod image;
 pub mod mesh;
 pub mod profile;
+pub mod props;
 pub mod road;
 pub mod surface;
 pub mod terrain;

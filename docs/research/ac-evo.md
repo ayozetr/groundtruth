@@ -139,5 +139,6 @@ Read with the schemas from the SDK editor (2,342 messages):
 3. Done: one official track's files studied with those schemas.
 4. Done, untested in game: `--format evo` writes geometry, surfaces, splines, spawn points,
    timing and A-to-B lines, AI line and registry rows, and `--install` puts them in `mods`.
-5. Next: a test in the game; then the game's own guardrails, walls and pines as instances, and
-   orthophotos (needs the `.texture` + `.texturemips` writer).
+5. Done, untested in game: the game's own guardrails (with posts), stone walls and pines as
+   instance sets by 250 m square, from neutral props (`gt_mesh::props`).
+6. Next: a test in the game; orthophotos (needs the `.texture` + `.texturemips` writer).

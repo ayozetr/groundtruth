@@ -680,6 +680,7 @@ pub fn build(o: &Options, plan: Plan, progress: &mut dyn FnMut(Event)) -> Result
         meshes.extend(bm);
     }
 
+    let mut props = Vec::new();
     let mut tree_count = 0;
     if o.trees {
         say!(Trees, "reading ESA WorldCover");
@@ -721,6 +722,7 @@ pub fn build(o: &Options, plan: Plan, progress: &mut dyn FnMut(Event)) -> Result
             return Err(err.context("reading WorldCover"));
         }
         tree_count = trees.len();
+        props.extend(gt_mesh::props::trees(&trees, h_ref));
         trunks.extend(trees.iter().map(|t| (t.east, t.north)));
         let tree_meshes = gt_mesh::trees::tree_meshes(&trees, h_ref, TREE_VIEW_M);
         let colliders = gt_mesh::trees::trunk_colliders(&p, &trees, h_ref, TREE_COLLIDE_M);
@@ -735,6 +737,7 @@ pub fn build(o: &Options, plan: Plan, progress: &mut dyn FnMut(Event)) -> Result
         let start = gt_track::layout::START_GATE_M;
         let gates = [start, len - run, len - start, run];
         let rails = gt_mesh::barriers::guardrails(&p, h_ref, height, &gates);
+        props.extend(gt_mesh::barriers::guardrail_props(&p, h_ref, height, &gates));
         let reach = o.building_reach.min(o.reach - 10.0);
         say!(Barriers, "asking Overpass for walls and barriers");
         let found = osm::fetch_barriers(&client, &r.points, reach)?;
@@ -753,6 +756,13 @@ pub fn build(o: &Options, plan: Plan, progress: &mut dyn FnMut(Event)) -> Result
             |e, n| terrain::ground_height(&p, &idx, e, n, height(e, n)),
             reach,
         );
+        props.extend(gt_mesh::barriers::map_barrier_props(
+            &p,
+            &lines,
+            h_ref,
+            |e, n| terrain::ground_height(&p, &idx, e, n, height(e, n)),
+            reach,
+        ));
         say!(
             Barriers,
             "{} guardrails, {} walls and barriers from the map in {} meshes",
@@ -838,6 +848,7 @@ pub fn build(o: &Options, plan: Plan, progress: &mut dyn FnMut(Event)) -> Result
         centreline,
         o.directions,
     )?;
+    track.props = props;
     if !o.racing_line {
         for v in &mut track.variants {
             v.ai = gt_track::AiPath::build_with(&v.profile, track.h_ref, false);

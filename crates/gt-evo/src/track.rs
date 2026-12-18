@@ -67,13 +67,100 @@ fn look(m: &Mesh) -> Option<(&'static (&'static str, &'static str), Option<&'sta
         },
         Kind::Verge | Kind::Terrain => (&GRASS, Some("grass"), true),
         Kind::Wall => (&SAND, Some("wall"), false),
-        // Solid for now, unseen: the game's own guardrails and walls will stand in for the looks.
+        // Solid and unseen: the game's own guardrails and walls stand in for the looks (props).
         Kind::Barrier => (&SAND, Some("wall"), false),
         Kind::Building => (&SAND, Some("wall"), true),
         Kind::Roof => (&SAND, None, true),
-        // Our tree sprites need a texture of their own: the game's trees will stand in.
+        // Our tree sprites need a texture of their own: the game's pines stand in (props).
         Kind::Tree => return None,
     })
+}
+
+/// The game's own models our props stand for: mesh, its length along its local x (0 for trees),
+/// its height, and the height we want.
+struct Model {
+    mesh: &'static str,
+    length: f32,
+    height: f32,
+}
+
+const PROPS: &str = "content\\tracks\\common_assets\\meshes";
+const GUARDRAIL: Model = Model {
+    mesh: "props\\guard_rails\\guard_rail_metal\\guard_rail_metal_00_lod0.mesh",
+    length: 4.29,
+    height: 0.69,
+};
+const GUARDRAIL_POST: Model = Model {
+    mesh: "props\\guard_rails\\poles\\eifel\\grail_pole_lod_0.mesh",
+    length: 0.0,
+    height: 1.02,
+};
+const STONE_WALL: Model = Model {
+    mesh: "props\\barriers\\stone_wall_2\\stone_wall_2_lod0.mesh",
+    length: 4.42,
+    height: 2.11,
+};
+const PINES: [Model; 2] = [
+    Model {
+        mesh: "vegetation\\big\\trees\\pine_aleppo_custom_1\\lod0.mesh",
+        length: 0.0,
+        height: 15.6,
+    },
+    Model {
+        mesh: "vegetation\\big\\trees\\stonepine\\stonepine_1_lod0.mesh",
+        length: 0.0,
+        height: 17.5,
+    },
+];
+/// Props are grouped into instance sets by squares of this side, so the game can cull them.
+const PROP_CELL_M: f32 = 250.0;
+/// Our walls are 1.2 m tall; the game's stone wall is cut down to that.
+const WALL_HEIGHT_M: f32 = 1.2;
+
+/// One instance: position (game axes), rotation (degrees about x, y, z), scale.
+type Instance = ([f32; 3], [f32; 3], [f32; 3]);
+
+/// The game's models for our props, as instance sets keyed by model and square.
+fn instances(props: &[gt_mesh::props::Prop]) -> std::collections::BTreeMap<(&'static str, i64, i64), Vec<Instance>> {
+    use gt_mesh::props::PropKind;
+    let mut sets: std::collections::BTreeMap<(&'static str, i64, i64), Vec<Instance>> = Default::default();
+    for (k, p) in props.iter().enumerate() {
+        let pos = axes(p.pos);
+        let cell = (
+            (p.pos[0] / PROP_CELL_M).floor() as i64,
+            (p.pos[1] / PROP_CELL_M).floor() as i64,
+        );
+        // A model laid along its local x turns by atan2(-dz, dx) about y to run along (dx, dz).
+        let dir = axes([p.heading.cos(), p.heading.sin(), 0.0]);
+        let along = (-dir[2]).atan2(dir[0]).to_degrees();
+        let mut put = |m: &Model, at: [f32; 3], rot: f32, scale: [f32; 3]| {
+            sets.entry((m.mesh, cell.0, cell.1))
+                .or_default()
+                .push((at, [0.0, rot, 0.0], scale));
+        };
+        match p.kind {
+            PropKind::Guardrail => {
+                put(&GUARDRAIL, pos, along, [p.length / GUARDRAIL.length, 1.0, 1.0]);
+                put(&GUARDRAIL_POST, pos, along, [1.0; 3]);
+            }
+            PropKind::StoneWall => {
+                let h = WALL_HEIGHT_M / STONE_WALL.height;
+                // Centred on the section (the model's origin is its middle), its foot a little sunk.
+                let mid = [
+                    pos[0] + dir[0] * p.length / 2.0,
+                    pos[1] - 0.2,
+                    pos[2] + dir[2] * p.length / 2.0,
+                ];
+                put(&STONE_WALL, mid, along, [p.length / STONE_WALL.length * 1.02, h, 0.6]);
+            }
+            PropKind::Tree => {
+                let m = &PINES[k % 3 / 2];
+                let s = p.length / m.height;
+                put(m, [pos[0], pos[1] - 0.2, pos[2]], p.heading.to_degrees(), [s; 3]);
+            }
+        }
+    }
+    sets
 }
 
 /// A package's files and what lists it in the game.
@@ -375,6 +462,34 @@ impl Package {
             a["activeDistanceOverride"] = json!(100000.0);
             actors.push(a);
         }
+        // The game's own guardrails, walls and pines where ours stand (ours stay, unseen, for
+        // collision).
+        for ((mesh, cx, cz), set) in instances(&t.props) {
+            let flat = |f: fn(&Instance) -> [f32; 3]| set.iter().flat_map(|i| f(i)).collect::<Vec<f32>>();
+            let name = format!(
+                "{}_{cx}_{cz}",
+                mesh.rsplit('\\').next().unwrap_or(mesh).trim_end_matches(".mesh")
+            );
+            let (mut plo, mut phi) = ([f32::MAX; 2], [f32::MIN; 2]);
+            for (p, _, _) in &set {
+                plo = [plo[0].min(p[0]), plo[1].min(p[2])];
+                phi = [phi[0].max(p[0]), phi[1].max(p[2])];
+            }
+            let mut a = actor(
+                &name,
+                &format!("{id}:props:{name}"),
+                &["ISMesh"],
+                identity(),
+                json!({ "instanced_static_mesh": {
+                    "mesh_path": format!("{PROPS}\\{mesh}"),
+                    "instance_set": { "positions": flat(|i| i.0), "rotations": flat(|i| i.1), "scales": flat(|i| i.2) },
+                } }),
+            );
+            a["bounds"] = json!({ "activeDistance": 250.0, "boundsMin": { "x": plo[0] - 20.0, "y": plo[1] - 20.0 },
+                                  "boundsMax": { "x": phi[0] + 20.0, "y": phi[1] + 20.0 } });
+            a["activeDistanceOverride"] = json!(100000.0);
+            actors.push(a);
+        }
         let center = [0, 1, 2].map(|a| (lo[a] + hi[a]) / 2.0);
         let span = [0, 1, 2].map(|a| (hi[a] - lo[a]).max(200.0));
 
@@ -578,7 +693,7 @@ impl Package {
         }
 
         let scene = json!({
-            "tags": ["Container", "Macro Irradiance Volume", "SMesh", "Surface Def", "Track Info", "Spline", "Zone"],
+            "tags": ["Container", "ISMesh", "Macro Irradiance Volume", "SMesh", "Surface Def", "Track Info", "Spline", "Zone"],
             "scene_actors": actors,
         });
         files.push((format!("{root}\\{id}.scene"), enc("SceneData", scene)?));
@@ -733,5 +848,28 @@ mod tests {
                 .iter()
                 .any(|c| c["track_containers_content"]["is_a_to_b"] == true)
         );
+    }
+}
+
+#[cfg(test)]
+mod prop_tests {
+    use super::*;
+    use gt_mesh::props::{Prop, PropKind};
+
+    #[test]
+    fn a_rail_running_north_turns_the_model_to_game_minus_z() {
+        // North is game -z; the model runs along +x, so it turns +90 degrees (x -> -z).
+        let p = Prop {
+            kind: PropKind::Guardrail,
+            pos: [10.0, 20.0, 1.0],
+            heading: std::f32::consts::FRAC_PI_2,
+            length: 4.0,
+        };
+        let sets = instances(&[p]);
+        let rail = &sets[&(GUARDRAIL.mesh, 0, 0)][0];
+        assert_eq!(rail.0, [10.0, 1.0, -20.0]);
+        assert!((rail.1[1] - 90.0).abs() < 1e-3, "{:?}", rail.1);
+        assert!((rail.2[0] - 4.0 / GUARDRAIL.length).abs() < 1e-5);
+        assert_eq!(sets.len(), 2, "a rail and its post");
     }
 }

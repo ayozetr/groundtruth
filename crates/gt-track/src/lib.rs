@@ -76,6 +76,9 @@ pub struct Track {
     pub meshes: Vec<Mesh>,
     /// Images meshes refer to by index (`Mesh::image`): orthophotos of terrain tiles.
     pub images: Vec<Image>,
+    /// Guardrail and wall sections and trees, for games that draw them with models of their own
+    /// (the meshes already have them, for games that don't). Empty until the caller adds them.
+    pub props: Vec<gt_mesh::props::Prop>,
     /// One or two ways of driving it, on the same geometry.
     pub variants: Vec<Variant>,
     /// Data notices every export must carry.
@@ -129,6 +132,7 @@ impl Track {
             h_ref,
             meshes,
             images,
+            props: Vec::new(),
             variants,
             attribution,
             centreline_geojson,
