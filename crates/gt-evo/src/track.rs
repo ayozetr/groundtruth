@@ -163,6 +163,36 @@ fn instances(props: &[gt_mesh::props::Prop]) -> std::collections::BTreeMap<(&'st
     sets
 }
 
+fn ortho_material(root: &str, i: usize) -> String {
+    format!("{root}\\materials\\ortho_{i:03}.material")
+}
+
+/// An orthophoto's material: the game's tyre-barrier material (a plain `UberMaterial`) with our
+/// image for colour, no normal, roughness or occlusion maps, matt, UVs as given.
+fn ortho_material_data(texture: &str) -> Value {
+    let f = |v: f32| json!({ "asFloat": v });
+    let vars = json!({
+        "Base_HasBaseColorMap": f(1.0), "Base_HasNormalMap": f(0.0), "Base_HasRoughnessMap": f(0.0),
+        "Base_HasAmbientOcclusionMap": f(0.0), "Base_Roughness": f(0.92), "Base_Metalness": f(0.0),
+        "Base_Reflectance": f(0.35), "Base_MicroShadows": f(0.0),
+        "Base_UVscale": { "asVector2": { "x": 1.0, "y": 1.0 } },
+    });
+    let overrides: serde_json::Map<String, Value> = vars
+        .as_object()
+        .expect("an object")
+        .keys()
+        .map(|k| (k.clone(), json!(true)))
+        .collect();
+    json!({
+        "materialType": "UberMaterial",
+        "baseMaterialPath": "content\\tracks\\common_assets\\materials\\tyrebarriers.material",
+        "resources": { "Base_BaseColorMap": { "texture": texture } },
+        "overrideResources": { "Base_BaseColorMap": true },
+        "variables": vars,
+        "overrideVariables": overrides,
+    })
+}
+
 /// A package's files and what lists it in the game.
 pub struct Package {
     pub id: String,
@@ -424,6 +454,19 @@ impl Package {
             files.push((path, enc("MaterialData", data)?));
         }
 
+        // Orthophotos: a texture each, and a material standing on one of the game's plain textured
+        // ones with our image as its colour and its other maps turned off.
+        for (i, img) in t.images.iter().enumerate() {
+            let tex = format!("{root}\\textures\\ortho_{i:03}.texture");
+            let (meta, mips) = crate::texture::bc1(img);
+            files.push((tex.clone(), enc("TextureMetadata", meta)?));
+            files.push((format!("{tex}mips"), mips));
+            files.push((
+                ortho_material(&root, i),
+                enc("MaterialData", ortho_material_data(&tex))?,
+            ));
+        }
+
         // Meshes and their actors.
         let mut actors = Vec::new();
         let (mut lo, mut hi) = ([f32::MAX; 3], [f32::MIN; 3]);
@@ -434,7 +477,10 @@ impl Package {
             if m.triangles.is_empty() {
                 continue;
             }
-            let material = format!("{root}\\materials\\{}.material", base.0);
+            let material = match (m.kind, m.image) {
+                (Kind::Terrain, Some(i)) => ortho_material(&root, i),
+                _ => format!("{root}\\materials\\{}.material", base.0),
+            };
             let (data, mlo, mhi) = mesh_data(m, &material, visible);
             for a in 0..3 {
                 lo[a] = lo[a].min(mlo[a]);

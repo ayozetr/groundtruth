@@ -160,8 +160,8 @@ Groundtruth reads them from your own install each time and ships none of them. T
 come from the game's own shared materials (asphalt, grass, sand), so the package carries only
 geometry and layout. Guardrails, stone walls and trees are the game's own models (its metal
 guardrail and posts, its stone wall cut to 1.2 m, Aleppo and stone pines), placed as instances
-where ours stand; ours stay as unseen solid walls and trunks. No orthophotos yet, and no other
-tool's track registry is merged with ours: whichever registry the game reads last lists its
+where ours stand; ours stay as unseen solid walls and trunks. Orthophotos drape the terrain as
+in AC (BC1 textures in the game's tiled form). No other tool's track registry is merged with ours: whichever registry the game reads last lists its
 tracks.
 
 The public Overpass servers are often busy; Groundtruth tries several mirrors and retries with

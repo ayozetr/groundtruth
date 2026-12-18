@@ -4,4 +4,5 @@
 pub mod game;
 pub mod kspkg;
 pub mod schema;
+pub mod texture;
 pub mod track;

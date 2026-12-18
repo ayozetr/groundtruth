@@ -141,4 +141,14 @@ Read with the schemas from the SDK editor (2,342 messages):
    timing and A-to-B lines, AI line and registry rows, and `--install` puts them in `mods`.
 5. Done, untested in game: the game's own guardrails (with posts), stone walls and pines as
    instance sets by 250 m square, from neutral props (`gt_mesh::props`).
-6. Next: a test in the game; orthophotos (needs the `.texture` + `.texturemips` writer).
+6. Done, untested in game: orthophotos as BC1 textures, each with a material standing on the
+   game's plain `UberMaterial` (tyre barriers) with our image for colour and its other maps off.
+7. Next: a test in the game.
+
+### Textures
+
+Read from the game's own: `.texture` is a `TextureMetadata` (size, mips down to 1 x 1, pixel
+format, `isTiled`, tiling info); `.texturemips` holds every mip cut into 64 KiB tiles, row-major,
+each tile's rows linear (BC1: 512 x 256 texels, 1,024-byte rows; BC7: 256 x 256). A mip smaller
+than a tile takes a whole tile, filled from its top-left. A 4096 x 2048 BC1 texture: 13 mips in
+94 tiles (64, 16, 4, then one each), exactly its `.texturemips` size.
