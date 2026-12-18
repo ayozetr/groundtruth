@@ -50,6 +50,11 @@ images from elsewhere are the PNOA orthophotos above.
 - **Fonts** bundled in `crates/gt-app/assets/fonts`, each under the SIL Open Font License 1.1
   (its licence text is next to it): Alegreya Sans and Alegreya (Huerta Tipográfica), Barlow Semi
   Condensed (Jeremy Tribby). Taken unchanged from the Google Fonts repository.
-- **Map background** while marking a route: OpenTopoMap tiles, map data © OpenStreetMap
-  contributors, SRTM; map presentation © OpenTopoMap (CC-BY-SA). The app shows this notice under
-  the map, sends its own user agent and caches tiles on disk, as the service asks.
+- **Map background** while marking a route, with its notice shown under the map; tiles are cached
+  on disk and fetched with the app's own user agent:
+  - in Spain, the IGN's topographic map (MTN raster, WMTS): © Instituto Geográfico Nacional de
+    España, CC BY 4.0 scne.es;
+  - elsewhere, OpenTopoMap: map data © OpenStreetMap contributors, SRTM; map presentation
+    © OpenTopoMap (CC-BY-SA).
+- **Place search**: OpenStreetMap's Nominatim, © OpenStreetMap contributors (ODbL). Searched only
+  when the user presses Enter, and cached, as its usage policy asks.

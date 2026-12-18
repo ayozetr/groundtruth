@@ -67,18 +67,23 @@ The binary is `target/release/groundtruth`.
 language picks):
 
 1. Your stages, as small map sheets with their route and profile. Start a new one from the blank
-   sheet.
-2. Click the map where the stage starts and where it ends; click again to add vias, drag a point
-   to move it, right-click it to remove it. The route along the roads is found as you go.
-3. Review it in the roadbook: each bend's grade (1 tightest to 6), side and the distance to the
-   next, worked out from the AI's line. Picking one shows it on the map.
+   sheet; right-click a sheet to delete it.
+2. Find the place by name, then click the map where the stage starts and where it ends; click
+   again to add vias (or to extend it past either end), drag a point to move it, right-click it
+   to remove it. The route along the roads is found as you go, keeping to the carriageway that
+   runs the stage's way. The map is the IGN's in Spain and OpenTopoMap elsewhere.
+3. Review it in the roadbook: the height profile, and each bend's grade (1 tightest to 6), side
+   and the distance to the next, worked out from the AI's line, read the way the stage is driven.
+   Picking one shows it on the map.
 4. Choose what the track has in the legend (one way or both, buildings, trees, aerial photo, how
-   far the ground reaches) and build it, watching each stage.
+   far the ground reaches) and build it, watching each stage; you can cancel.
 5. Install it in Assetto Corsa or open its folder.
 
 ```sh
-cargo run --release -p groundtruth-app
+cargo run -p groundtruth-app
 ```
+
+A debug build optimises the heavy crates, so a track takes seconds either way.
 
 Stages are kept in `~/.local/share/groundtruth` (`%APPDATA%\groundtruth` on Windows).
 

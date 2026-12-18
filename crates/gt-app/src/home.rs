@@ -109,7 +109,14 @@ fn sheet(ui: &mut egui::Ui, rect: Rect, stage: &Stage) -> egui::Response {
         .join(", ");
     if let Some(s) = &stage.summary {
         let roads = s.roads.first().cloned().unwrap_or_default();
-        let line = if place.is_empty() { roads } else { place };
+        // The place, or else the road, unless the name already says it.
+        let line = if !place.is_empty() {
+            place
+        } else if roads != stage.name {
+            roads
+        } else {
+            String::new()
+        };
         if !line.is_empty() {
             text(&line, FontId::new(16.0, theme::italic()), theme::BROWN);
         }
@@ -187,7 +194,9 @@ fn confirm_delete(app: &mut App, ctx: &egui::Context) {
         return;
     };
     let mut close = false;
-    egui::Modal::new(egui::Id::unique("delete")).show(ctx, |ui| {
+    egui::Modal::new(egui::Id::unique("delete"))
+        .frame(theme::legend_frame().inner_margin(egui::Margin::same(22)))
+        .show(ctx, |ui| {
         ui.set_width(420.0);
         ui.label(theme::heading(format!("{} {}?", t("¿Borrar", "Delete"), stage.name), 22.0));
         ui.add_space(6.0);

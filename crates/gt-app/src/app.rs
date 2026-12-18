@@ -1,6 +1,7 @@
 //! The app's state and the screens it moves through: your stages, marking and reviewing one,
 //! building it, and the finished track.
 
+use crate::basemap::Basemap;
 use crate::jobs::{self, Msg, Planned};
 use crate::library::{self, Built, Prefs, Stage, Ways};
 use crate::text::t;
@@ -11,7 +12,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::Instant;
-use walkers::{HttpOptions, HttpTiles, MapMemory};
+use walkers::{HttpTiles, MapMemory};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Screen {
@@ -49,8 +50,10 @@ pub struct App {
     /// Fit the map to the stage the next time it is drawn.
     pub fit_map: bool,
     pub map: MapMemory,
-    /// Taken out while the map is drawn, put back after.
-    pub tiles: Option<HttpTiles>,
+    /// The two maps' tiles, each taken out while the map is drawn and put back after.
+    pub ign: Option<HttpTiles>,
+    pub topo: Option<HttpTiles>,
+    pub basemap: Basemap,
     pub tx: Sender<Msg>,
     rx: Receiver<Msg>,
     /// The build running or last run, and the switch that stops it.
@@ -73,16 +76,7 @@ impl App {
     pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
         crate::theme::install(&cc.egui_ctx);
         let (tx, rx) = channel();
-        let options = HttpOptions {
-            cache: Some(gt_geo::http::Client::default_cache_dir().join("map-tiles")),
-            user_agent: Some(walkers::HeaderValue::from_static(gt_geo::http::USER_AGENT)),
-            ..Default::default()
-        };
-        let tiles = HttpTiles::with_options(
-            walkers::sources::OpenTopoMap(walkers::sources::OpenTopoServer::A),
-            options,
-            cc.egui_ctx.clone(),
-        );
+        let (ign, topo) = crate::basemap::layers(&cc.egui_ctx);
         let prefs = library::load_prefs();
         let ac = gt_ac::install::find_ac().or_else(|| prefs.ac_folder.clone());
         App {
@@ -100,7 +94,9 @@ impl App {
             marker_pos: Vec::new(),
             fit_map: false,
             map: MapMemory::default(),
-            tiles: Some(tiles),
+            ign: Some(ign),
+            topo: Some(topo),
+            basemap: Basemap::OpenTopo,
             tx,
             rx,
             build_ticket: 0,
@@ -131,6 +127,13 @@ impl App {
         self.tab = SideTab::Points;
         self.install_message = None;
         self.screen = Screen::Editor;
+        if let Some(p) = self.stage.waypoints.first().copied().or_else(|| {
+            self.library
+                .iter()
+                .find_map(|s| s.summary.as_ref().and_then(|m| m.route.first().copied()))
+        }) {
+            self.basemap = Basemap::for_place(p[0], p[1]);
+        }
         if self.stage.waypoints.len() >= 2 {
             self.fit_map = true;
             self.replan(ctx);

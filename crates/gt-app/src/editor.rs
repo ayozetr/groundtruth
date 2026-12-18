@@ -296,7 +296,11 @@ fn map(app: &mut App, ui: &mut egui::Ui) {
     } else {
         DragPanButtons::PRIMARY
     };
-    let attribution = app.tiles.as_ref().map_or("", |t| walkers::Tiles::attribution(t).text);
+    let slot = match app.basemap {
+        crate::basemap::Basemap::Ign => &mut app.ign,
+        crate::basemap::Basemap::OpenTopo => &mut app.topo,
+    };
+    let attribution = slot.as_ref().map_or("", |t| walkers::Tiles::attribution(t).text);
     let here = lat_lon(
         app.stage.waypoints.first().map_or(40.2, |p| p[0]),
         app.stage.waypoints.first().map_or(-3.7, |p| p[1]),
@@ -304,7 +308,7 @@ fn map(app: &mut App, ui: &mut egui::Ui) {
 
     let mut changed = false;
     // The map borrows these while the closure below uses the rest of the app.
-    let mut tiles = app.tiles.take();
+    let mut tiles = slot.take();
     let mut memory = std::mem::take(&mut app.map);
     let layer = tiles.as_mut().map(|t| t as &mut dyn walkers::Tiles);
     Map::new(layer, &mut memory, here)
@@ -339,7 +343,10 @@ fn map(app: &mut App, ui: &mut egui::Ui) {
 
             changed = interact(app, response, projector);
         });
-    app.tiles = tiles;
+    match app.basemap {
+        crate::basemap::Basemap::Ign => app.ign = tiles,
+        crate::basemap::Basemap::OpenTopo => app.topo = tiles,
+    }
     app.map = memory;
     // Required by the map's terms: who drew it.
     let foot = Rect::from_min_size(pos2(rect.left(), rect.bottom() - 20.0), vec2(rect.width(), 20.0));
@@ -356,6 +363,31 @@ fn map(app: &mut App, ui: &mut egui::Ui) {
         app.changed(&ctx);
     }
     search_box(app, rect, &ctx);
+    basemap_switch(app, rect, &ctx);
+}
+
+/// Which map is underneath, in the bottom-right corner above the credits.
+fn basemap_switch(app: &mut App, map: Rect, ctx: &egui::Context) {
+    use crate::basemap::Basemap;
+    egui::Area::new(egui::Id::unique("basemap"))
+        .anchor(
+            Align2::RIGHT_BOTTOM,
+            vec2(-(ctx.content_rect().right() - map.right()) - 12.0, -30.0),
+        )
+        .order(egui::Order::Foreground)
+        .show(ctx, |ui| {
+            egui::Frame::new()
+                .fill(theme::BOX)
+                .stroke(Stroke::new(theme::BORDER, theme::INK))
+                .inner_margin(egui::Margin::symmetric(8, 4))
+                .show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        for b in [Basemap::Ign, Basemap::OpenTopo] {
+                            ui.selectable_value(&mut app.basemap, b, b.label());
+                        }
+                    });
+                });
+        });
 }
 
 /// A search box in the map's top-left corner: type a place, press Enter, pick a result.

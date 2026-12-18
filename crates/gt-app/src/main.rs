@@ -1,6 +1,7 @@
 //! Groundtruth's desktop app.
 
 mod app;
+mod basemap;
 mod building;
 mod draw;
 mod editor;
