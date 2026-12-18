@@ -16,6 +16,18 @@ actools and others) in its `THIRD_PARTY_NOTICES.md`.
 Projects whose licences don't allow reuse (for example source-available or non-commercial ones)
 were not read.
 
+Assetto Corsa EVO's package container (`.kspkg`) was implemented in `crates/gt-evo` from the
+description in ArakiW's ac2evo-converter and checked against the EVO SDK's own `sdk.kspkg`; no code
+was copied from it.
+
+| Project | Licence | Used for |
+|---|---|---|
+| [ArakiW/ac2evo-converter](https://github.com/ArakiW/ac2evo-converter) | MIT | The `.kspkg` layout (XOR key, file table, path hash, padding) and the way a track's files fit together |
+
+EVO's data schemas are read at run time from the user's own installation of the game or its SDK;
+Groundtruth ships none of them, and EVO packages refer to the game's own materials, models and
+textures by path instead of copying them.
+
 The keys of `data/cameras.ini` follow the AC modding community's descriptions in the OverTake.gg
 threads "Track Cameras - A tutorial" and "CamInfo"; no code was taken from them.
 

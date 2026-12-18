@@ -1,16 +1,17 @@
 # Groundtruth
 
-Build drivable [Assetto Corsa](https://store.steampowered.com/app/244210/) tracks from real roads.
-Give it two points on a map and it follows the roads between them, lays them over the real terrain
-and writes a track folder ready for `content/tracks`. Linux first, Windows too.
+Build drivable tracks from real roads, for [Assetto Corsa](https://store.steampowered.com/app/244210/)
+and Assetto Corsa EVO. Mark two points on a map and it follows the roads between them, lays them
+over the real terrain and installs the track in the game. A desktop app and a command line, for
+Linux and Windows.
 
 It uses open data only: roads from OpenStreetMap; elevation from the IGN's 5 m terrain model
 (MDT05) in Spain and the Copernicus GLO-30 DEM everywhere else; in Spain, the ground is covered with
 the PNOA orthophoto. Tracks can be shared, with the
 attribution each one carries.
 
-> **Status: early development.** The command-line generator works end to end and checks its own
-> output, but the tracks haven't been driven in game yet. There's no desktop app yet.
+> **Status: early development.** The app and the command line work end to end and check their own
+> output. Assetto Corsa tracks are being tried in the game; the EVO export is experimental.
 
 ## What a track has today
 
@@ -42,10 +43,10 @@ attribution each one carries.
   hints that stop the AI after the finish.
 - `map.png`, the UI images and `ui_track.json` for the game and Content Manager.
 
-Not yet: signs, barriers, junctions with side roads, a GUI.
+Not yet: signs, and side roads at junctions.
 
-The track is built once in a game-neutral form and each game has its own exporter. Assetto Corsa is
-the first; Assetto Corsa Rally and AC EVO are planned.
+The track is built once in a game-neutral form and each game has its own exporter: Assetto Corsa,
+Assetto Corsa EVO (experimental) and a neutral glTF. Assetto Corsa Rally is planned.
 
 ## Requirements
 
