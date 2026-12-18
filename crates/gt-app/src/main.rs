@@ -1,0 +1,25 @@
+//! Groundtruth's desktop app.
+
+mod app;
+mod building;
+mod draw;
+mod editor;
+mod home;
+mod jobs;
+mod library;
+mod result;
+mod text;
+mod theme;
+
+fn main() -> eframe::Result {
+    text::init();
+    let options = eframe::NativeOptions {
+        viewport: egui::ViewportBuilder::default()
+            .with_title("Groundtruth")
+            .with_app_id("groundtruth")
+            .with_inner_size([1280.0, 820.0])
+            .with_min_inner_size([960.0, 640.0]),
+        ..Default::default()
+    };
+    eframe::run_native("Groundtruth", options, Box::new(|cc| Ok(Box::new(app::App::new(cc)))))
+}

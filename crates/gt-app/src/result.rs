@@ -1,0 +1,137 @@
+//! The finished track: its card, and installing it in Assetto Corsa.
+
+use crate::app::{App, Screen};
+use crate::library::Ways;
+use crate::text::{km, num, t};
+use crate::{draw, theme};
+use egui::{Color32, Stroke};
+use std::path::{Path, PathBuf};
+
+pub fn show(app: &mut App, ui: &mut egui::Ui) {
+    egui::Panel::left("card-map")
+        .exact_size(400.0)
+        .resizable(false)
+        .frame(egui::Frame::new().fill(theme::INK))
+        .show(ui, |ui| {
+            let rect = ui.available_rect_before_wrap();
+            if let Some(s) = &app.stage.summary {
+                let pts = draw::fit_route(&s.route, rect, 44.0);
+                ui.painter().add(egui::Shape::line(pts, Stroke::new(4.0, theme::BOX)));
+            }
+        });
+    egui::CentralPanel::default()
+        .frame(
+            egui::Frame::new()
+                .fill(theme::PAPER)
+                .inner_margin(egui::Margin::symmetric(40, 34)),
+        )
+        .show(ui, |ui| {
+            ui.label(theme::heading(&app.stage.name, 32.0));
+            if let Some(road) = app.stage.summary.as_ref().and_then(|s| s.roads.first()) {
+                ui.label(theme::place(road).size(19.0));
+            }
+            ui.add_space(16.0);
+            egui::Grid::new("facts")
+                .num_columns(2)
+                .spacing([40.0, 8.0])
+                .show(ui, |ui| {
+                    let mut fact = |k: &str, v: String| {
+                        ui.label(theme::muted(k).size(18.0));
+                        ui.label(theme::strong(v).size(18.0));
+                        ui.end_row();
+                    };
+                    if let Some(s) = &app.stage.summary {
+                        fact(t("Longitud", "Length"), km(s.length_m));
+                        fact(
+                            t("Altura", "Height"),
+                            format!("{} – {} m", num(s.h_min, 0), num(s.h_max, 0)),
+                        );
+                    }
+                    fact(
+                        t("Trazados", "Layouts"),
+                        match app.stage.settings.ways {
+                            Ways::Up => t("Uno, en el sentido marcado", "One, as marked"),
+                            Ways::Down => t("Uno, al revés", "One, reversed"),
+                            Ways::Both => t("Dos, uno en cada sentido", "Two, one each way"),
+                        }
+                        .into(),
+                    );
+                    if let Some(b) = &app.stage.built {
+                        fact(t("Parrilla", "Grid"), format!("{} {}", b.grid, t("coches", "cars")));
+                        fact(
+                            t("Ocupa", "Size"),
+                            format!("{} MB {}", num(b.kn5_mb, 1), t("por trazado", "per layout")),
+                        );
+                    }
+                });
+            ui.add_space(26.0);
+            let folder = app.stage.built.as_ref().map(|b| b.folder.clone());
+            ui.horizontal(|ui| {
+                if let Some(folder) = &folder {
+                    if theme::primary(ui, t("Instalar en Assetto Corsa", "Install in Assetto Corsa"), true).clicked() {
+                        app.install_message = Some(install(folder, gt_ac::install::find_ac()));
+                    }
+                    if theme::secondary(ui, t("Abrir la carpeta", "Open the folder")).clicked() {
+                        open_folder(folder);
+                    }
+                }
+                if theme::secondary(ui, t("Tus tramos", "Your stages")).clicked() {
+                    app.install_message = None;
+                    app.screen = Screen::Home;
+                }
+            });
+            if let Some(m) = &app.install_message {
+                ui.add_space(12.0);
+                ui.label(m.as_str());
+                if gt_ac::install::find_ac().is_none()
+                    && let Some(folder) = &folder
+                {
+                    ui.horizontal(|ui| {
+                        ui.add(
+                            egui::TextEdit::singleline(&mut app.ac_folder)
+                                .hint_text(t("Carpeta de Assetto Corsa", "Assetto Corsa's folder"))
+                                .desired_width(360.0),
+                        );
+                        if theme::secondary(ui, t("Instalar ahí", "Install there")).clicked() {
+                            let ac = PathBuf::from(app.ac_folder.trim());
+                            app.install_message = Some(install(folder, Some(ac)));
+                        }
+                    });
+                }
+            }
+            ui.add_space(30.0);
+            ui.label(
+                egui::RichText::new(t(
+                    "La carretera real puede estar abierta al tráfico: esta pista es para el simulador.",
+                    "The real road may be open to traffic: this track is for the simulator.",
+                ))
+                .color(Color32::from_rgb(0x59, 0x66, 0x5f))
+                .size(15.0),
+            );
+        });
+}
+
+fn install(track: &Path, ac: Option<PathBuf>) -> String {
+    let Some(ac) = ac else {
+        return t(
+            "No encuentro Assetto Corsa en tus bibliotecas de Steam. Escribe abajo su carpeta.",
+            "Assetto Corsa isn't in any of your Steam libraries. Type its folder below.",
+        )
+        .into();
+    };
+    match gt_ac::install::install(track, &ac) {
+        Ok(dest) => format!("{} {}", t("Instalada en", "Installed in"), dest.display()),
+        Err(e) => format!("{} {e:#}", t("No se pudo instalar:", "It couldn't be installed:")),
+    }
+}
+
+fn open_folder(path: &Path) {
+    let opener = if cfg!(windows) {
+        "explorer"
+    } else if cfg!(target_os = "macos") {
+        "open"
+    } else {
+        "xdg-open"
+    };
+    let _ = std::process::Command::new(opener).arg(path).spawn();
+}

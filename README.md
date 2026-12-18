@@ -61,6 +61,27 @@ cargo build --release
 
 The binary is `target/release/groundtruth`.
 
+## The app
+
+`groundtruth-app` does the same without the command line, in English or Spanish (the system's
+language picks):
+
+1. Your stages, as small map sheets with their route and profile. Start a new one from the blank
+   sheet.
+2. Click the map where the stage starts and where it ends; click again to add vias, drag a point
+   to move it, right-click it to remove it. The route along the roads is found as you go.
+3. Review it in the roadbook: each bend's grade (1 tightest to 6), side and the distance to the
+   next, worked out from the AI's line. Picking one shows it on the map.
+4. Choose what the track has in the legend (one way or both, buildings, trees, aerial photo, how
+   far the ground reaches) and build it, watching each stage.
+5. Install it in Assetto Corsa or open its folder.
+
+```sh
+cargo run --release -p groundtruth-app
+```
+
+Stages are kept in `~/.local/share/groundtruth` (`%APPDATA%\groundtruth` on Windows).
+
 ## Usage
 
 ```sh
@@ -122,6 +143,7 @@ backoff.
 | `crates/gt-track` | The neutral track: layout (grid, gates), AI path with speeds, metadata; glTF and JSON export |
 | `crates/gt-ac` | Assetto Corsa exporter: KN5, DDS, `fast_lane.ai`, ini and UI files, validation, install |
 | `crates/gt-build` | The build every front end runs, from waypoints to finished tracks, reporting progress as events |
+| `crates/gt-app` | The desktop app (egui): mark, review, build and install a stage |
 | `crates/gt-cli` | The `groundtruth` command |
 
 ```sh
