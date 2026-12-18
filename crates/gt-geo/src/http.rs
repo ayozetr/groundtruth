@@ -56,11 +56,13 @@ impl Client {
         self.cache.join(kind).join(format!("{:016x}", fnv1a(key.as_bytes())))
     }
 
-    /// GET with cache. 403/404 count as `Missing` (and are cached as such, as an empty marker file).
-    pub fn get(&self, kind: &str, url: &str) -> Result<Fetched> {
+    /// GET with cache. A response `missing(status, body)` accepts is a definite "no such resource"
+    /// (a DEM tile over the sea, an area outside a service's coverage): it's cached as such, as an
+    /// empty marker file. Any other non-200 answer is an error and isn't cached.
+    pub fn get(&self, kind: &str, url: &str, missing: impl Fn(u16, &[u8]) -> bool) -> Result<Fetched> {
         let path = self.cache_path(kind, url);
-        let missing = path.with_extension("missing");
-        if missing.exists() {
+        let marker = path.with_extension("missing");
+        if marker.exists() {
             return Ok(Fetched::Missing);
         }
         if let Ok(b) = std::fs::read(&path) {
@@ -68,12 +70,15 @@ impl Client {
         }
         let mut resp = self.agent.get(url).call().with_context(|| format!("GET {url}"))?;
         let status = resp.status().as_u16();
-        if status == 403 || status == 404 {
-            write_atomic(&missing, b"")?;
-            return Ok(Fetched::Missing);
-        }
-        anyhow::ensure!(status == 200, "GET {url}: HTTP {status}");
         let body = resp.body_mut().with_config().limit(BODY_LIMIT).read_to_vec()?;
+        if status != 200 {
+            if missing(status, &body) {
+                write_atomic(&marker, b"")?;
+                return Ok(Fetched::Missing);
+            }
+            let text = String::from_utf8_lossy(&body[..body.len().min(300)]).into_owned();
+            anyhow::bail!("GET {url}: HTTP {status}: {text}");
+        }
         write_atomic(&path, &body)?;
         Ok(Fetched::Body(body))
     }

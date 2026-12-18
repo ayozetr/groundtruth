@@ -4,8 +4,9 @@ Build drivable [Assetto Corsa](https://store.steampowered.com/app/244210/) track
 Give it two points on a map and it follows the roads between them, lays them over the real terrain
 and writes a track folder ready for `content/tracks`. Linux first, Windows too.
 
-It uses open data only: roads from OpenStreetMap, elevation from the Copernicus GLO-30 DEM. Tracks
-can be shared, with the attribution each one carries.
+It uses open data only: roads from OpenStreetMap; elevation from the IGN's 5 m terrain model
+(MDT05) in Spain and the Copernicus GLO-30 DEM everywhere else. Tracks can be shared, with the
+attribution each one carries.
 
 > **Status: early development.** The command-line generator works end to end and checks its own
 > output, but the tracks haven't been driven in game yet. There's no desktop app yet.
@@ -77,6 +78,7 @@ Options for `generate`:
 | `--name` | the road's OSM name | Name shown in game |
 | `--id` | made from the name | Folder and KN5 name |
 | `--format` | `ac` | Comma-separated: `ac` (Assetto Corsa folder), `gltf` (neutral `.glb` + `.track.json`) |
+| `--elevation` | `auto` | `auto` (IGN MDT05 when the route is in Spain, else Copernicus), `copernicus`, `mdt05` |
 | `--reach` | 250 | Metres of terrain either side of the road |
 | `--out` | `tracks` | Where track folders are written |
 | `--ac-dir` | found automatically | Assetto Corsa's install folder |
@@ -89,7 +91,7 @@ backoff.
 
 | Crate | |
 |---|---|
-| `crates/gt-geo` | Local metric frame, OSM via Overpass, routing, Copernicus DEM, HTTP cache |
+| `crates/gt-geo` | Local metric frame, OSM via Overpass, routing, elevation (Copernicus, IGN MDT05), HTTP cache |
 | `crates/gt-mesh` | Centreline profile, road and verges, terrain, end walls (game-neutral: east-north-up metres) |
 | `crates/gt-track` | The neutral track: layout (grid, gates), AI path with speeds, metadata; glTF and JSON export |
 | `crates/gt-ac` | Assetto Corsa exporter: KN5, DDS, `fast_lane.ai`, ini and UI files, validation, install |
@@ -100,7 +102,8 @@ cargo test --workspace
 ```
 
 Set `GT_TEST_DEM` to a Copernicus tile (`Copernicus_DSM_COG_10_N28_00_W017_00_DEM.tif`) to also
-check real DEM reading against Teide's summit.
+check real DEM reading against Teide's summit, and `GT_TEST_MDT` to a saved MDT05 answer for
+Lat(28.41,28.42) Long(-16.40,-16.39) to check MDT05 reading.
 
 ## Documentation
 

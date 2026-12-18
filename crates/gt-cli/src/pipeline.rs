@@ -3,6 +3,7 @@
 use anyhow::{Context, Result};
 use gt_geo::dem::{COPERNICUS_ATTRIBUTION, Dem};
 use gt_geo::http::Client;
+use gt_geo::mdt::{self, Elevation, MDT05_ATTRIBUTION, Mdt05};
 use gt_geo::osm::{self, BBox, Way};
 use gt_geo::route;
 use gt_geo::{LatLon, LocalFrame};
@@ -21,6 +22,18 @@ pub struct Options {
     pub out: PathBuf,
     pub cache: PathBuf,
     pub formats: Vec<Format>,
+    pub elevation: ElevationSource,
+}
+
+/// Where heights come from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
+pub enum ElevationSource {
+    /// IGN MDT05 (5 m, bare ground) when the whole route is in Spain, else Copernicus.
+    Auto,
+    /// Copernicus GLO-30 (30 m, surface model) everywhere.
+    Copernicus,
+    /// IGN MDT05 wherever it has data, Copernicus elsewhere.
+    Mdt05,
 }
 
 /// What to write. Each game is an exporter of the same neutral track.
@@ -171,10 +184,32 @@ pub fn generate(o: &Options) -> Result<Option<PathBuf>> {
     let pts: Vec<(f64, f64)> = r.points.iter().map(|p| frame.to_en(*p)).collect();
     let widths: Vec<f64> = r.segment_way.iter().map(|&wi| road_width(&data.ways[wi])).collect();
 
-    let dem_area = BBox::around(&r.points, o.reach + 200.0);
+    // The ground is modelled out to `reach`, plus room for the terrain's ramps and smoothing.
+    let margin = o.reach + 200.0;
+    let use_mdt = match o.elevation {
+        ElevationSource::Copernicus => false,
+        ElevationSource::Mdt05 => true,
+        ElevationSource::Auto => r.points.iter().all(|p| mdt::in_spain(*p)),
+    };
     println!("elevation: loading Copernicus GLO-30");
-    let dem = Dem::load(&client, dem_area)?;
-    let height = |e: f64, n: f64| dem.sample(frame.to_latlon(e, n));
+    let copernicus = Dem::load(&client, BBox::around(&r.points, margin))?;
+    let mdt05 = if use_mdt {
+        let tiles = mdt::tiles_along(&r.points, margin);
+        let m = Mdt05::load(&client, &tiles, |k, n| {
+            if k == 1 || k == n || k % 10 == 0 {
+                println!("elevation: IGN MDT05 tile {k}/{n}");
+            }
+        })?;
+        println!(
+            "elevation: MDT05 5 m from {} tiles, Copernicus where it has no data",
+            m.len()
+        );
+        (!m.is_empty()).then_some(m)
+    } else {
+        None
+    };
+    let elevation = Elevation { mdt05, copernicus };
+    let height = |e: f64, n: f64| elevation.height(frame.to_latlon(e, n));
     let p = Profile::build(&pts, &widths, height);
     let h_ref = p.height[0];
     println!(
@@ -223,7 +258,7 @@ pub fn generate(o: &Options) -> Result<Option<PathBuf>> {
         .unwrap_or_else(|| names.first().cloned().unwrap_or_else(|| "Real road".into()));
     let id = o.id.clone().unwrap_or_else(|| slug(&name));
     let description = format!(
-        "{:.1} km of real road{}, built by Groundtruth from OpenStreetMap and Copernicus elevation data.",
+        "{:.1} km of real road{}, built by Groundtruth from OpenStreetMap and open elevation data.",
         p.length() / 1000.0,
         if names.is_empty() {
             String::new()
@@ -234,7 +269,12 @@ pub fn generate(o: &Options) -> Result<Option<PathBuf>> {
     let wmin = p.width.iter().cloned().fold(f64::MAX, f64::min);
     let wmax = p.width.iter().cloned().fold(0.0, f64::max);
     let attribution = format!(
-        "{name}\nBuilt with Groundtruth (GPL-3.0-or-later).\n\n{OSM_ATTRIBUTION}\n\n{COPERNICUS_ATTRIBUTION}\n\nThe real road may be open to traffic: this is a simulation, not a guide to driving it.\n"
+        "{name}\nBuilt with Groundtruth (GPL-3.0-or-later).\n\n{OSM_ATTRIBUTION}\n\n{}{COPERNICUS_ATTRIBUTION}\n\nThe real road may be open to traffic: this is a simulation, not a guide to driving it.\n",
+        if elevation.mdt05.is_some() {
+            format!("{MDT05_ATTRIBUTION}\n\n")
+        } else {
+            String::new()
+        }
     );
     let meta = Meta {
         name,

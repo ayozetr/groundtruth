@@ -23,6 +23,8 @@ the notices below.
 
 - **OpenStreetMap** road geometry and tags: © OpenStreetMap contributors, Open Database Licence
   (ODbL 1.0). Each track ships the centreline it was built from as `centreline.geojson`.
+- **IGN MDT05** elevation, Spain (when used): © Instituto Geográfico Nacional de España (CNIG),
+  CC BY 4.0, fetched from the IGN's WCS service (`servicios.idee.es/wcs-inspire/mdt`).
 - **Copernicus DEM GLO-30** elevation: produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014
   and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and
   ESA; all rights reserved. Free to use and redistribute with this attribution.

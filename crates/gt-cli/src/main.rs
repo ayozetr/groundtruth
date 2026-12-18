@@ -59,6 +59,9 @@ enum Command {
         /// Formats to write, comma-separated: ac (Assetto Corsa), gltf (neutral glTF + JSON).
         #[arg(long, value_delimiter = ',', default_value = "ac")]
         format: Vec<pipeline::Format>,
+        /// Elevation source: auto (IGN MDT05 in Spain, else Copernicus), copernicus, mdt05.
+        #[arg(long, value_enum, default_value = "auto")]
+        elevation: pipeline::ElevationSource,
     },
     /// Copy a generated track folder into Assetto Corsa.
     Install {
@@ -94,6 +97,7 @@ fn main() -> Result<()> {
             ac_dir: ac,
             cache,
             format,
+            elevation,
         } => {
             let mut waypoints = vec![from];
             waypoints.extend(via);
@@ -108,6 +112,7 @@ fn main() -> Result<()> {
                 out,
                 cache: cache.unwrap_or_else(gt_geo::http::Client::default_cache_dir),
                 formats: format,
+                elevation,
             })?;
             if install {
                 let dir = dir.ok_or_else(|| anyhow::anyhow!("--install needs the ac format"))?;
