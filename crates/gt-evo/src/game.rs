@@ -49,8 +49,7 @@ impl Game {
 /// The mods folder: in the user's Saved Games on Windows, in the Proton prefix elsewhere.
 fn mods_dir(game_dir: &Path) -> Option<PathBuf> {
     if cfg!(windows) {
-        let home = std::env::var_os("USERPROFILE")?;
-        return Some(PathBuf::from(home).join("Saved Games").join("ACE").join("mods"));
+        return Some(saved_games()?.join("ACE").join("mods"));
     }
     // <library>/steamapps/common/Assetto Corsa EVO -> <library>/steamapps/compatdata/<id>/pfx
     let steamapps = game_dir.parent()?.parent()?;
@@ -59,6 +58,26 @@ fn mods_dir(game_dir: &Path) -> Option<PathBuf> {
         .join(APP_ID)
         .join("pfx/drive_c/users/steamuser");
     user.is_dir().then(|| user.join("Saved Games").join("ACE").join("mods"))
+}
+
+/// Windows' Saved Games folder, wherever the user moved it (the shell's known folder, in the
+/// registry), else the default under the profile.
+fn saved_games() -> Option<PathBuf> {
+    let profile = std::env::var_os("USERPROFILE").map(PathBuf::from)?;
+    let known = gt_ac::install::registry_value(
+        r"HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders",
+        "{4C5C32FF-BB9D-43b0-B5B4-2D72E54EAAA4}",
+    )
+    .map(|v| PathBuf::from(expand_profile(&v, &profile)));
+    Some(known.unwrap_or_else(|| profile.join("Saved Games")))
+}
+
+/// `%USERPROFILE%` in a registry path, replaced (case aside, the only variable the shell puts there).
+fn expand_profile(v: &str, profile: &Path) -> String {
+    match v.get(..13) {
+        Some(head) if head.eq_ignore_ascii_case("%USERPROFILE%") => format!("{}{}", profile.display(), &v[13..]),
+        _ => v.to_string(),
+    }
 }
 
 /// Writes `<out>/<id>.kspkg` and `<out>/<id>.groundtruth.json`.
@@ -137,4 +156,19 @@ pub fn rebuild_registry(game: &Game) -> Result<PathBuf> {
     }
     w.write(&out)?;
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_profile_variable_is_expanded() {
+        let p = Path::new("C:\\Users\\ana");
+        assert_eq!(
+            expand_profile("%USERPROFILE%\\Saved Games", p),
+            "C:\\Users\\ana\\Saved Games"
+        );
+        assert_eq!(expand_profile("D:\\Partidas", p), "D:\\Partidas");
+    }
 }

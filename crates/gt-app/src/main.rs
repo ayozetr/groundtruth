@@ -1,5 +1,8 @@
 //! Groundtruth's desktop app.
 
+// No console window behind the app on Windows (debug builds keep it, for the logs).
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
 mod app;
 mod basemap;
 mod building;

@@ -64,6 +64,12 @@ cargo build --release
 
 The binary is `target/release/groundtruth`.
 
+Ready-made builds for Windows and Linux (the command, `groundtruth`, and the app,
+`groundtruth-app`) come from the Release workflow: on each `v*` tag it drafts a release with
+them, and run by hand it leaves them as the run's artifacts. On Windows, Steam is found through
+the registry (wherever it is installed) and EVO's mods go to the Saved Games folder, wherever the
+user moved it.
+
 ## The app
 
 `groundtruth-app` does the same without the command line, in English or Spanish (the system's

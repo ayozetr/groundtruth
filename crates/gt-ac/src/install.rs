@@ -22,12 +22,48 @@ fn steam_roots() -> Vec<PathBuf> {
             roots.push(home.join(rel));
         }
     }
+    if cfg!(windows)
+        && let Some(path) = registry_value(r"HKCU\Software\Valve\Steam", "SteamPath")
+    {
+        roots.push(PathBuf::from(path));
+    }
     for var in ["ProgramFiles(x86)", "ProgramFiles"] {
         if let Some(pf) = std::env::var_os(var) {
             roots.push(PathBuf::from(pf).join("Steam"));
         }
     }
     roots
+}
+
+/// A string value from the Windows registry, read with `reg query` (no other way in without a
+/// dependency); `None` anywhere else or if it isn't there.
+pub fn registry_value(key: &str, name: &str) -> Option<String> {
+    if !cfg!(windows) {
+        return None;
+    }
+    let mut cmd = std::process::Command::new("reg");
+    cmd.args(["query", key, "/v", name]);
+    // From the windowed app, no console flashing up for it.
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
+    let out = cmd.output().ok()?;
+    parse_reg_query(&String::from_utf8_lossy(&out.stdout), name)
+}
+
+/// The value in `reg query` output: the line `    <name>    REG_SZ    <value>`.
+pub fn parse_reg_query(out: &str, name: &str) -> Option<String> {
+    out.lines().find_map(|l| {
+        let l = l.trim();
+        let rest = l.strip_prefix(name)?.trim_start();
+        let rest = rest
+            .strip_prefix("REG_EXPAND_SZ")
+            .or_else(|| rest.strip_prefix("REG_SZ"))?;
+        Some(rest.trim().to_string()).filter(|v| !v.is_empty())
+    })
 }
 
 /// The `"path"` values of a Steam `libraryfolders.vdf`.
@@ -121,6 +157,18 @@ pub fn install(track: &Path, ac: &Path) -> Result<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reads_a_value_from_reg_query_output() {
+        let out = "\r\nHKEY_CURRENT_USER\\Software\\Valve\\Steam\r\n    SteamPath    REG_SZ    d:/games/steam\r\n\r\n";
+        assert_eq!(parse_reg_query(out, "SteamPath").as_deref(), Some("d:/games/steam"));
+        let shell = "    {4C5C32FF-BB9D-43b0-B5B4-2D72E54EAAA4}    REG_EXPAND_SZ    %USERPROFILE%\\Saved Games";
+        assert_eq!(
+            parse_reg_query(shell, "{4C5C32FF-BB9D-43b0-B5B4-2D72E54EAAA4}").as_deref(),
+            Some("%USERPROFILE%\\Saved Games")
+        );
+        assert_eq!(parse_reg_query(out, "Other"), None);
+    }
 
     fn scratch(name: &str) -> PathBuf {
         let d = std::env::temp_dir().join(format!("gt-install-{name}-{}", std::process::id()));
