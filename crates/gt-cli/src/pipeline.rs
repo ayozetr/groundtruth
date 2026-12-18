@@ -538,7 +538,7 @@ pub fn generate(o: &Options) -> Result<Option<PathBuf>> {
     let cams: Vec<_> = track
         .variants
         .iter()
-        .map(|v| gt_track::cameras::plan(&v.profile, track.h_ref, ground, &blocked))
+        .map(|v| gt_track::cameras::plan(&v.profile, track.h_ref, ground, blocked))
         .collect();
     for (v, c) in track.variants.iter_mut().zip(cams) {
         println!("cameras: {} TV cameras ({})", c.len(), v.name);
