@@ -465,7 +465,7 @@ impl Package {
         // The game's own guardrails, walls and pines where ours stand (ours stay, unseen, for
         // collision).
         for ((mesh, cx, cz), set) in instances(&t.props) {
-            let flat = |f: fn(&Instance) -> [f32; 3]| set.iter().flat_map(|i| f(i)).collect::<Vec<f32>>();
+            let flat = |f: fn(&Instance) -> [f32; 3]| set.iter().flat_map(f).collect::<Vec<f32>>();
             let name = format!(
                 "{}_{cx}_{cz}",
                 mesh.rsplit('\\').next().unwrap_or(mesh).trim_end_matches(".mesh")
