@@ -5,8 +5,6 @@ use crate::mesh::{Kind, Mesh};
 use crate::profile::Profile;
 use crate::terrain::SINK;
 
-/// Cross-fall from the crown to each edge (2.5% is the usual for a sealed road; 2% reads flatter in game).
-pub const CROWN: f64 = 0.02;
 /// Grass verge either side of the road.
 pub const VERGE: f64 = 3.0;
 /// The road is cut into meshes of this length, so games can cull what's out of sight.
@@ -16,10 +14,11 @@ pub const ROAD_REPEAT_M: f64 = 12.0;
 
 /// Height of the crown above the road's edge at station `i`: the AI line and the spawns stand on it.
 pub fn crown_height(p: &Profile, i: usize) -> f64 {
-    CROWN * p.width[i] / 2.0
+    p.crown_height(i)
 }
 
-/// `road_###` and `verge_###` meshes, chunk by chunk.
+/// `road_###` and `verge_###` meshes, chunk by chunk: every `CHUNK_M`, and wherever the surface
+/// changes, so each road mesh has one surface.
 /// Neighbouring chunks share their boundary row, so there's no gap between them.
 pub fn road_meshes(p: &Profile, h_ref: f64) -> Vec<Mesh> {
     let mut out = Vec::new();
@@ -28,8 +27,12 @@ pub fn road_meshes(p: &Profile, h_ref: f64) -> Vec<Mesh> {
     let mut start = 0;
     let mut k = 0;
     while start + 1 < n {
-        let end = (start + per_chunk).min(n - 1);
+        let mut end = (start + per_chunk).min(n - 1);
+        if let Some(change) = (start + 1..=end).find(|&i| p.surface[i] != p.surface[start]) {
+            end = change;
+        }
         let mut road = Mesh::new(format!("road_{k:03}"), Kind::Road);
+        road.surface = p.surface[start];
         let mut verge = Mesh::new(format!("verge_{k:03}"), Kind::Verge);
         let mut prev: Option<([u32; 3], [u32; 4])> = None;
         for i in start..=end {

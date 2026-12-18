@@ -9,11 +9,13 @@ pub mod image;
 pub mod mesh;
 pub mod profile;
 pub mod road;
+pub mod surface;
 pub mod terrain;
 
 pub use image::Image;
 pub use mesh::{Kind, Mesh};
 pub use profile::Profile;
+pub use surface::Surface;
 
 /// A position in the neutral frame: east, north, up.
 pub fn local(east: f64, north: f64, up: f64) -> [f32; 3] {

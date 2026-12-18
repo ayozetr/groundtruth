@@ -16,6 +16,9 @@ attribution each one carries.
 
 - The road as OSM maps it, smoothed into a real alignment, with its width from the OSM tags, edge
   lines and a dashed centre line.
+- Its surface from OSM: asphalt, gravel or dirt, each with its own grip, sound, texture and camber.
+  On unsealed roads the AI is told to slow down, and the track is tagged `gravel` (and `rally` when
+  more than half is unsealed).
 - Grass verges, and the ground out to 250 m either side shaped from the DEM, with cuttings and
   embankments where the road meets it. In Spain the ground carries the real aerial photo (PNOA,
   0.5 m per pixel by default); elsewhere a generic ground texture.

@@ -8,7 +8,7 @@ use gt_geo::ortho::{self, PNOA_ATTRIBUTION};
 use gt_geo::osm::{self, BBox, Way};
 use gt_geo::route;
 use gt_geo::{LatLon, LocalFrame};
-use gt_mesh::{Image, Kind, Mesh, Profile, road, terrain};
+use gt_mesh::{Image, Kind, Mesh, Profile, Surface, road, terrain};
 use gt_track::{Meta, Track};
 use std::path::PathBuf;
 use std::time::Instant;
@@ -153,6 +153,27 @@ pub fn road_width(w: &Way) -> f64 {
     }
 }
 
+/// What a way is made of, from OSM's `surface` (the classes mapcreator settled on):
+/// sealed, gravel (compacted, unpaved), or dirt (loose). An untagged `highway=track` is unsealed in
+/// its own right: dirt at `tracktype=grade4` or `grade5`, gravel otherwise. Anything else untagged
+/// is taken as sealed.
+pub fn road_surface(w: &Way) -> Surface {
+    let surface = w.tag("surface").map(|s| s.to_ascii_lowercase());
+    match surface.as_deref() {
+        Some("asphalt" | "paved" | "chipseal" | "sealed" | "paving_stones" | "sett" | "metal") => Surface::Asphalt,
+        Some(s) if s == "concrete" || s.starts_with("concrete:") => Surface::Asphalt,
+        Some("unpaved" | "gravel" | "fine_gravel" | "compacted" | "pebblestone" | "rock" | "grass" | "woodchips") => {
+            Surface::Gravel
+        }
+        Some("dirt" | "earth" | "ground" | "mud" | "sand") => Surface::Dirt,
+        _ if w.tag("highway") == Some("track") => match w.tag("tracktype") {
+            Some("grade4" | "grade5") => Surface::Dirt,
+            _ => Surface::Gravel,
+        },
+        _ => Surface::Asphalt,
+    }
+}
+
 /// Lowercase ASCII, digits and underscores, accents folded.
 pub fn slug(name: &str) -> String {
     let mut out = String::new();
@@ -276,7 +297,18 @@ pub fn generate(o: &Options) -> Result<Option<PathBuf>> {
     };
     let elevation = Elevation { mdt05, copernicus };
     let height = |e: f64, n: f64| elevation.height(frame.to_latlon(e, n));
-    let p = Profile::build(&pts, &widths, height);
+    let mut p = Profile::build(&pts, &widths, height);
+    let surfaces: Vec<Surface> = r.segment_way.iter().map(|&wi| road_surface(&data.ways[wi])).collect();
+    p.set_surfaces(&surfaces);
+    let unsealed_m: f64 = p
+        .surface_runs()
+        .iter()
+        .filter(|r| !r.2.is_sealed())
+        .map(|r| r.1 - r.0)
+        .sum();
+    if unsealed_m > 0.0 {
+        println!("route: {:.2} km unsealed (gravel or dirt)", unsealed_m / 1000.0);
+    }
     let h_ref = p.height[0];
     println!(
         "route: {:.2} km on {}",
@@ -333,8 +365,13 @@ pub fn generate(o: &Options) -> Result<Option<PathBuf>> {
         .unwrap_or_else(|| names.first().cloned().unwrap_or_else(|| "Real road".into()));
     let id = o.id.clone().unwrap_or_else(|| slug(&name));
     let description = format!(
-        "{:.1} km of real road{}, built by Groundtruth from OpenStreetMap and open elevation data.",
+        "{:.1} km of real road{}{}, built by Groundtruth from OpenStreetMap and open elevation data.",
         p.length() / 1000.0,
+        if unsealed_m > 0.0 {
+            format!(", {:.1} km of it unsealed", unsealed_m / 1000.0)
+        } else {
+            String::new()
+        },
         if names.is_empty() {
             String::new()
         } else {
@@ -429,6 +466,32 @@ mod tests {
         assert_eq!(road_width(&way(&[("highway", "secondary"), ("lanes", "1")])), 4.0);
         assert_eq!(road_width(&way(&[("highway", "secondary")])), 6.5);
         assert_eq!(road_width(&way(&[("highway", "track"), ("width", "200")])), 3.5);
+    }
+
+    #[test]
+    fn surface_from_tags() {
+        assert_eq!(road_surface(&way(&[("highway", "tertiary")])), Surface::Asphalt);
+        assert_eq!(
+            road_surface(&way(&[("highway", "tertiary"), ("surface", "concrete:plates")])),
+            Surface::Asphalt
+        );
+        assert_eq!(
+            road_surface(&way(&[("highway", "unclassified"), ("surface", "unpaved")])),
+            Surface::Gravel
+        );
+        assert_eq!(road_surface(&way(&[("highway", "track")])), Surface::Gravel);
+        assert_eq!(
+            road_surface(&way(&[("highway", "track"), ("tracktype", "grade5")])),
+            Surface::Dirt
+        );
+        assert_eq!(
+            road_surface(&way(&[("highway", "track"), ("surface", "asphalt")])),
+            Surface::Asphalt
+        );
+        assert_eq!(
+            road_surface(&way(&[("highway", "service"), ("surface", "Earth")])),
+            Surface::Dirt
+        );
     }
 
     #[test]

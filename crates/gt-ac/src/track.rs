@@ -7,7 +7,7 @@ use crate::files::{self, UiInfo};
 use crate::kn5::{self, Dummy, Kn5, Kn5Mesh, Material, ac_axes};
 use crate::textures;
 use anyhow::{Context, Result};
-use gt_mesh::{Kind, Mesh};
+use gt_mesh::{Kind, Mesh, Surface};
 use gt_track::{Pose, Track};
 use std::collections::HashMap;
 use std::path::Path;
@@ -40,7 +40,11 @@ fn ac_name(m: &Mesh, counters: &mut HashMap<Kind, usize>) -> (String, String) {
     *n += 1;
     let k = *n - 1;
     let (name, material) = match m.kind {
-        Kind::Road => (format!("1ROAD_{k:03}"), "road"),
+        Kind::Road => match m.surface {
+            Surface::Asphalt => (format!("1ROAD_{k:03}"), "road"),
+            Surface::Gravel => (format!("1GRAVEL_{k:03}"), "gravel"),
+            Surface::Dirt => (format!("1DIRT_{k:03}"), "dirt"),
+        },
         Kind::Verge => (format!("1GRASS_V{k:03}"), "grass"),
         Kind::Terrain => (format!("1GRASS_T{k:03}"), "terrain"),
         Kind::Wall => (
@@ -68,11 +72,18 @@ fn materials(images: &[gt_mesh::Image]) -> (Vec<(String, Vec<u8>)>, Vec<Material
         ),
         ("grass.dds".to_string(), dds::encode_dxt1(&textures::grass())),
         ("ground.dds".to_string(), dds::encode_dxt1(&textures::ground())),
+        (
+            "gravel_road.dds".to_string(),
+            dds::encode_dxt1(&textures::gravel_road()),
+        ),
+        ("dirt_road.dds".to_string(), dds::encode_dxt1(&textures::dirt_road())),
     ];
     let mut materials = vec![
         Material::per_pixel("road", "road_marked.dds", 0.35, 0.42, 0.06, 28.0),
         Material::per_pixel("grass", "grass.dds", 0.36, 0.44, 0.005, 18.0),
         Material::per_pixel("terrain", "ground.dds", 0.36, 0.44, 0.005, 18.0),
+        Material::per_pixel("gravel", "gravel_road.dds", 0.36, 0.44, 0.02, 15.0),
+        Material::per_pixel("dirt", "dirt_road.dds", 0.36, 0.44, 0.01, 15.0),
     ];
     for (i, img) in images.iter().enumerate() {
         let name = ortho_material(i);
@@ -89,6 +100,38 @@ fn write(dir: &Path, rel: &str, data: impl AsRef<[u8]>) -> Result<()> {
         std::fs::create_dir_all(parent)?;
     }
     std::fs::write(&path, data).with_context(|| format!("writing {}", path.display()))
+}
+
+/// AC's AI drives an unsealed road at tarmac pace unless told otherwise: a pace hint of 0.8 over
+/// gravel and 0.7 over dirt, up to the finish (mapcreator's in-game findings), then the run-off
+/// hints that stop the AI after the finish. Sorted along the line, never overlapping.
+pub fn ai_hints(t: &Track) -> Vec<(f64, f64, f64)> {
+    let total = t.ai.length().max(1.0);
+    let finish = t.layout.finish_s();
+    let mut hints: Vec<(f64, f64, f64)> = t
+        .profile
+        .surface_runs()
+        .into_iter()
+        .filter(|(a, _, s)| !s.is_sealed() && *a < finish)
+        .map(|(a, b, s)| {
+            let pace = if s == Surface::Dirt { 0.7 } else { 0.8 };
+            (t.ai.along_line(a) / total, t.ai.along_line(b.min(finish)) / total, pace)
+        })
+        .filter(|(a, b, _)| b > a)
+        .collect();
+    hints.extend(t.ai.runoff_hints(t.ai.along_line(finish)));
+    hints
+}
+
+/// Share of the road's length that is unsealed.
+pub fn unsealed_share(p: &gt_mesh::Profile) -> f64 {
+    let unsealed: f64 = p
+        .surface_runs()
+        .iter()
+        .filter(|r| !r.2.is_sealed())
+        .map(|r| r.1 - r.0)
+        .sum();
+    unsealed / p.length().max(1.0)
 }
 
 pub struct Written {
@@ -123,7 +166,7 @@ pub fn write_track(dir: &Path, t: &Track) -> Result<Written> {
 
     let line = AiLine::from_path(&t.ai);
     write(dir, "ai/fast_lane.ai", ai::write(&line))?;
-    let hints = t.ai.runoff_hints(t.ai.along_line(t.layout.finish_s()));
+    let hints = ai_hints(t);
     write(dir, "data/ai_hints.ini", files::ai_hints_ini(&hints))?;
     write(dir, "data/surfaces.ini", files::surfaces_ini())?;
     write(dir, "data/lighting.ini", files::lighting_ini())?;
@@ -150,6 +193,7 @@ pub fn write_track(dir: &Path, t: &Track) -> Result<Written> {
         pitboxes: pits,
         version: env!("CARGO_PKG_VERSION"),
         year: 2026,
+        unsealed: unsealed_share(&t.profile),
     };
     write(dir, "ui/ui_track.json", files::ui_track_json(&ui))?;
     write(dir, "ATTRIBUTION.txt", &t.attribution)?;
@@ -176,7 +220,7 @@ pub fn validate(dir: &Path, id: &str) -> Result<Vec<String>> {
     let roads: Vec<_> = k
         .nodes
         .iter()
-        .filter(|n| n.class == 2 && n.name.starts_with("1ROAD"))
+        .filter(|n| n.class == 2 && ["1ROAD", "1GRAVEL", "1DIRT"].iter().any(|p| n.name.starts_with(p)))
         .collect();
     for n in k.nodes.iter().filter(|n| n.class == 2) {
         if n.name.starts_with(|c: char| c.is_ascii_digit()) && !n.name.contains("WALL") {
@@ -261,7 +305,21 @@ mod tests {
         }
         pts.push((420.0, 600.0));
         let dem = |e: f64, n: f64| 200.0 + 0.04 * e + 0.06 * n;
-        let p = Profile::build(&pts, &vec![6.5; pts.len() - 1], dem);
+        let mut p = Profile::build(&pts, &vec![6.5; pts.len() - 1], dem);
+        // Asphalt, then gravel round the first bend, then dirt to the end.
+        let n = pts.len() - 1;
+        let surf: Vec<Surface> = (0..n)
+            .map(|i| {
+                if i < 1 {
+                    Surface::Asphalt
+                } else if i < 91 {
+                    Surface::Gravel
+                } else {
+                    Surface::Dirt
+                }
+            })
+            .collect();
+        p.set_surfaces(&surf);
         let h_ref = p.height[0];
         let mut meshes = road::road_meshes(&p, h_ref);
         meshes.extend(road::end_walls(&p, h_ref));
@@ -296,6 +354,9 @@ mod tests {
         let k = kn5::read(&std::fs::read(dir.join("test_road.kn5")).unwrap()).unwrap();
         let names: Vec<&str> = k.nodes.iter().map(|n| n.name.as_str()).collect();
         for want in [
+            "1GRAVEL_002",
+            "1DIRT_003",
+            "1GRASS_V002",
             "1ROAD_000",
             "1GRASS_V000",
             "1GRASS_T000",
@@ -305,6 +366,13 @@ mod tests {
         ] {
             assert!(names.contains(&want), "{want} missing from {names:?}");
         }
+        let hints = std::fs::read_to_string(dir.join("data/ai_hints.ini")).unwrap();
+        assert!(
+            hints.contains("VALUE=0.8") && hints.contains("VALUE=0.7") && hints.contains("VALUE=0\r\n"),
+            "{hints}"
+        );
+        let ui = std::fs::read_to_string(dir.join("ui/ui_track.json")).unwrap();
+        assert!(ui.contains("\"rally\""), "{ui}");
         let problems = validate(&dir, "test_road").unwrap();
         std::fs::remove_dir_all(dir.parent().unwrap()).ok();
         assert!(problems.is_empty(), "{problems:#?}");

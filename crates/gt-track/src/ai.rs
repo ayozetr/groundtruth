@@ -89,7 +89,7 @@ impl AiPath {
         let pos: Vec<[f32; 3]> = dist
             .iter()
             .map(|&d| {
-                let crown = gt_mesh::road::CROWN * p.at(&p.width, d) / 2.0;
+                let crown = p.crown_height(p.index_at(d));
                 local(
                     p.at(&p.east, d),
                     p.at(&p.north, d),

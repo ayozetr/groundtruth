@@ -18,8 +18,10 @@ pub fn ini(sections: &[(String, Vec<(&str, String)>)]) -> String {
     out
 }
 
-/// ROAD and GRASS. The values are the ones the open-source generators converged on (mapcreator,
-/// ac-track-studio). There's deliberately no WALL key: defining one is reported to make walls drivable.
+/// ROAD, GRASS, GRAVEL and DIRT. ROAD and GRASS are the values the open-source generators converged
+/// on (mapcreator, ac-track-studio); GRAVEL and DIRT follow mapcreator's documented research (Kunos'
+/// own loose surfaces run 0.7-0.8, CSP's SurfacesFX keys for loose ground). No KEY contains another,
+/// and there's deliberately no WALL key: defining one is reported to make walls drivable.
 pub fn surfaces_ini() -> String {
     let road = vec![
         ("KEY", "ROAD"),
@@ -55,8 +57,58 @@ pub fn surfaces_ini() -> String {
         // Custom Shaders Patch: tells SurfacesFX this is grass. Vanilla AC ignores it.
         ("_EXT_SURFACE_TYPE", "GRASS"),
     ];
+    // Unsealed road: a valid track surface (it's the road), gravel.wav (never grass.wav on a road),
+    // a 1 cm ripple drawn by CSP as noise.
+    let gravel = vec![
+        ("KEY", "GRAVEL"),
+        ("FRICTION", "0.80"),
+        ("DAMPING", "0.01"),
+        ("WAV", "gravel.wav"),
+        ("WAV_PITCH", "0"),
+        ("FF_EFFECT", "NULL"),
+        ("DIRT_ADDITIVE", "0.8"),
+        ("IS_VALID_TRACK", "1"),
+        ("BLACK_FLAG_TIME", "0"),
+        ("SIN_HEIGHT", "0.01"),
+        ("SIN_LENGTH", "0.5"),
+        ("IS_PITLANE", "0"),
+        ("VIBRATION_GAIN", "0.1"),
+        ("VIBRATION_LENGTH", "0.35"),
+        ("_EXT_SURFACE_TYPE", "GRAVEL"),
+        ("_EXT_SURFACE_TYPE_MODIFIER", "REGULAR"),
+        ("_EXT_PERLIN_NOISE", "1"),
+        ("_EXT_PERLIN_OCTAVES", "3"),
+        ("_EXT_PERLIN_PERSISTENCE", "0.5"),
+    ];
+    // Looser than gravel: less grip, more dirt on the tyres, a rougher ripple.
+    let dirt = vec![
+        ("KEY", "DIRT"),
+        ("FRICTION", "0.72"),
+        ("DAMPING", "0.03"),
+        ("WAV", "gravel.wav"),
+        ("WAV_PITCH", "0"),
+        ("FF_EFFECT", "NULL"),
+        ("DIRT_ADDITIVE", "1.0"),
+        ("IS_VALID_TRACK", "1"),
+        ("BLACK_FLAG_TIME", "0"),
+        ("SIN_HEIGHT", "0.02"),
+        ("SIN_LENGTH", "0.5"),
+        ("IS_PITLANE", "0"),
+        ("VIBRATION_GAIN", "0.1"),
+        ("VIBRATION_LENGTH", "0.35"),
+        ("_EXT_SURFACE_TYPE", "GRAVEL"),
+        ("_EXT_SURFACE_TYPE_MODIFIER", "LOOSE"),
+        ("_EXT_PERLIN_NOISE", "1"),
+        ("_EXT_PERLIN_OCTAVES", "3"),
+        ("_EXT_PERLIN_PERSISTENCE", "0.5"),
+    ];
     let own = |v: Vec<(&'static str, &str)>| v.into_iter().map(|(k, v)| (k, v.to_string())).collect();
-    ini(&[("SURFACE_0".into(), own(road)), ("SURFACE_1".into(), own(grass))])
+    ini(&[
+        ("SURFACE_0".into(), own(road)),
+        ("SURFACE_1".into(), own(grass)),
+        ("SURFACE_2".into(), own(gravel)),
+        ("SURFACE_3".into(), own(dirt)),
+    ])
 }
 
 pub fn lighting_ini() -> String {
@@ -220,6 +272,8 @@ pub struct UiInfo<'a> {
     pub pitboxes: usize,
     pub version: &'a str,
     pub year: i32,
+    /// Share of the road that is unsealed, 0..1: `gravel` with any, `rally` too past half.
+    pub unsealed: f64,
 }
 
 pub fn ui_track_json(u: &UiInfo) -> String {
@@ -229,10 +283,17 @@ pub fn ui_track_json(u: &UiInfo) -> String {
     } else {
         format!("{w0:.1}-{w1:.1}")
     };
+    let mut tags = vec!["point to point", "real road", "groundtruth"];
+    if u.unsealed > 0.0 {
+        tags.push("gravel");
+    }
+    if u.unsealed > 0.5 {
+        tags.push("rally");
+    }
     let v = serde_json::json!({
         "name": u.name,
         "description": u.description,
-        "tags": ["point to point", "real road", "groundtruth"],
+        "tags": tags,
         "geotags": [format!("{:.5}", u.lat), format!("{:.5}", u.lon)],
         "country": u.country,
         "city": u.city,
@@ -301,9 +362,11 @@ mod tests {
             pitboxes: 5,
             version: "0.1",
             year: 2026,
+            unsealed: 0.6,
         });
         let v: serde_json::Value = serde_json::from_str(&j).unwrap();
         assert_eq!(v["length"], "5.23 km");
         assert_eq!(v["pitboxes"], "5");
+        assert_eq!(v["tags"].as_array().unwrap().len(), 5); // gravel and rally added
     }
 }

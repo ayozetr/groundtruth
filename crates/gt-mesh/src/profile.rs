@@ -1,8 +1,11 @@
-//! The road's centreline sampled every metre: plan position, height, width, heading and curvature.
+//! The road's centreline sampled every metre: plan position, height, width, heading, curvature
+//! and surface.
 //!
-//! OSM draws a road as straight segments with corners at its nodes, and the DEM has a sample every
-//! 30 m that also catches trees and buildings (Copernicus is a surface model). Both are smoothed
-//! along the road, which is what a real road's alignment and vertical profile look like.
+//! OSM draws a road as straight segments with corners at its nodes, and a DEM has steps between its
+//! samples (Copernicus, a surface model, also catches trees and buildings). Both are smoothed along
+//! the road, which is what a real road's alignment and vertical profile look like.
+
+use crate::surface::Surface;
 
 /// Metres between stations.
 pub const STEP: f64 = 1.0;
@@ -25,7 +28,15 @@ pub struct Profile {
     pub tangent: Vec<(f64, f64)>,
     /// Signed curvature, 1/m: positive turning left.
     pub curvature: Vec<f64>,
+    /// The input segment each station lies on (index into the points given to `build`).
+    pub segment: Vec<usize>,
+    /// What the road is made of at each station; asphalt until `set_surfaces`.
+    pub surface: Vec<Surface>,
 }
+
+/// Runs of one surface shorter than this join their longer neighbour, so a short culvert or an
+/// untagged bridge doesn't make a sliver of another surface.
+pub const MIN_SURFACE_RUN_M: f64 = 50.0;
 
 impl Profile {
     /// `points` in the local frame (east, north), with `segment_width[i]` the width between points i and i+1.
@@ -33,7 +44,7 @@ impl Profile {
     pub fn build(points: &[(f64, f64)], segment_width: &[f64], height: impl Fn(f64, f64) -> f64) -> Self {
         assert!(points.len() >= 2 && segment_width.len() == points.len() - 1);
         let mut s = Vec::new();
-        let (mut east, mut north, mut width) = (Vec::new(), Vec::new(), Vec::new());
+        let (mut east, mut north, mut width, mut segment) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
         let mut cum = 0.0;
         let mut next = 0.0;
         for (i, w) in points.windows(2).enumerate() {
@@ -45,6 +56,7 @@ impl Profile {
                 east.push(e0 + (e1 - e0) * t);
                 north.push(n0 + (n1 - n0) * t);
                 width.push(segment_width[i]);
+                segment.push(i);
                 next += STEP;
             }
             cum += len;
@@ -90,6 +102,8 @@ impl Profile {
             width,
             tangent,
             curvature,
+            surface: vec![Surface::Asphalt; segment.len()],
+            segment,
         }
     }
 
@@ -123,6 +137,61 @@ impl Profile {
     pub fn at(&self, values: &[f64], d: f64) -> f64 {
         let (i, t) = self.locate(d);
         values[i] * (1.0 - t) + values[i + 1] * t
+    }
+
+    /// Sets each station's surface from its input segment's, then merges runs shorter than
+    /// `MIN_SURFACE_RUN_M` into their longer neighbour, shortest first.
+    pub fn set_surfaces(&mut self, segment_surface: &[Surface]) {
+        self.surface = self.segment.iter().map(|&i| segment_surface[i]).collect();
+        loop {
+            let runs = self.surface_runs();
+            if runs.len() < 2 {
+                break;
+            }
+            let (k, (a, b, _)) = runs
+                .iter()
+                .enumerate()
+                .min_by(|x, y| (x.1.1 - x.1.0).total_cmp(&(y.1.1 - y.1.0)))
+                .map(|(k, r)| (k, *r))
+                .expect("at least two runs");
+            if b - a >= MIN_SURFACE_RUN_M {
+                break;
+            }
+            let longer = match (k.checked_sub(1).map(|j| runs[j]), runs.get(k + 1)) {
+                (Some(p), Some(n)) => {
+                    if p.1 - p.0 >= n.1 - n.0 {
+                        p.2
+                    } else {
+                        n.2
+                    }
+                }
+                (Some(p), None) => p.2,
+                (None, Some(n)) => n.2,
+                (None, None) => break,
+            };
+            for i in 0..self.len() {
+                if self.s[i] >= a && self.s[i] <= b {
+                    self.surface[i] = longer;
+                }
+            }
+        }
+    }
+
+    /// Runs of one surface: (start s, end s, surface), in order along the road.
+    pub fn surface_runs(&self) -> Vec<(f64, f64, Surface)> {
+        let mut runs: Vec<(f64, f64, Surface)> = Vec::new();
+        for i in 0..self.len() {
+            match runs.last_mut() {
+                Some(r) if r.2 == self.surface[i] => r.1 = self.s[i],
+                _ => runs.push((self.s[i], self.s[i], self.surface[i])),
+            }
+        }
+        runs
+    }
+
+    /// Height of the crown above the road's edge at station `i`.
+    pub fn crown_height(&self, i: usize) -> f64 {
+        self.surface[i].crown() * self.width[i] / 2.0
     }
 
     /// Index of the station nearest to distance `d` along the road.
@@ -174,6 +243,28 @@ pub fn smooth(v: &[f64], sigma: f64) -> Vec<f64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn short_surface_runs_join_their_longer_neighbour() {
+        // Five segments: 300 m asphalt, 30 m gravel, 200 m asphalt, 400 m dirt, 20 m gravel.
+        let pts = [
+            (0.0, 0.0),
+            (300.0, 0.0),
+            (330.0, 0.0),
+            (530.0, 0.0),
+            (930.0, 0.0),
+            (950.0, 0.0),
+        ];
+        let mut p = Profile::build(&pts, &[6.0; 5], |_, _| 0.0);
+        use Surface::*;
+        p.set_surfaces(&[Asphalt, Gravel, Asphalt, Dirt, Gravel]);
+        let runs: Vec<(i64, Surface)> = p.surface_runs().iter().map(|r| (r.1.round() as i64, r.2)).collect();
+        assert_eq!(runs.len(), 2, "{runs:?}");
+        assert_eq!(runs[0].1, Asphalt);
+        assert_eq!(runs[1].1, Dirt);
+        assert!((runs[0].0 - 530).abs() <= 2, "{runs:?}");
+        assert!((p.crown_height(800) - 0.045 * 3.0).abs() < 1e-9);
+    }
 
     #[test]
     fn smoothing_keeps_a_straight_ramp_and_its_ends() {

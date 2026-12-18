@@ -62,6 +62,44 @@ pub fn road_marked() -> Image {
     img
 }
 
+/// An unsealed road, `u` across and `v` along as the asphalt: two darker, compacted wheel paths per
+/// lane, loose stones between and beside them. `loose` darkens it towards forest soil and roughens it.
+fn unsealed(base: [f32; 3], seed: u32, loose: bool) -> Image {
+    let (w, h) = (256u32, 1024u32);
+    let mut img = Image::new(w, h);
+    for y in 0..h {
+        for x in 0..w {
+            let (u, v) = ((x as f32 + 0.5) / w as f32, (y as f32 + 0.5) / h as f32);
+            let grain = fbm(u, v * 4.0, 16, seed);
+            let blotch = fbm(u * 0.5, v, 4, seed + 7);
+            // Wheel paths at a quarter and three quarters across, about 0.4 of a lane wide.
+            let path = [0.17f32, 0.37, 0.63, 0.83]
+                .iter()
+                .map(|c| (1.0 - ((u - c).abs() / 0.07)).max(0.0))
+                .fold(0.0f32, f32::max);
+            let stone = hash(x, y, seed + 3) > if loose { 0.985 } else { 0.97 };
+            let mut k = 0.82 + 0.3 * grain + (if loose { 0.25 } else { 0.12 }) * (blotch - 0.5);
+            k -= path * if loose { 0.2 } else { 0.12 };
+            let mut c = shade(base, k);
+            if stone && path < 0.5 {
+                c = shade([200.0, 195.0, 185.0], 0.8 + 0.3 * grain);
+            }
+            img.put(x, y, c);
+        }
+    }
+    img
+}
+
+/// Compacted gravel: grey-brown.
+pub fn gravel_road() -> Image {
+    unsealed([128.0, 118.0, 102.0], 41, false)
+}
+
+/// Dirt: browner and darker, with deeper ruts.
+pub fn dirt_road() -> Image {
+    unsealed([108.0, 86.0, 62.0], 51, true)
+}
+
 /// Short grass for the verges.
 pub fn grass() -> Image {
     textured(512, [74.0, 104.0, 46.0], 21, 0.35)

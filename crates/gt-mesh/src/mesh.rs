@@ -21,6 +21,8 @@ pub struct Mesh {
     /// A neutral, unique name (`road_003`, `terrain_012`, `wall_start`).
     pub name: String,
     pub kind: Kind,
+    /// For road meshes, what the road is made of.
+    pub surface: crate::surface::Surface,
     pub positions: Vec<[f32; 3]>,
     pub normals: Vec<[f32; 3]>,
     pub uvs: Vec<[f32; 2]>,
@@ -38,6 +40,7 @@ impl Mesh {
         Self {
             name: name.into(),
             kind,
+            surface: crate::surface::Surface::Asphalt,
             positions: Vec::new(),
             normals: Vec::new(),
             uvs: Vec::new(),

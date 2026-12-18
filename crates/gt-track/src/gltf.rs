@@ -6,7 +6,7 @@
 //! Materials are flat colours for now.
 
 use crate::Track;
-use gt_mesh::{Kind, Mesh};
+use gt_mesh::{Kind, Mesh, Surface};
 use serde_json::{Value, json};
 
 fn axes(p: [f32; 3]) -> [f32; 3] {
@@ -22,12 +22,27 @@ fn kind_name(k: Kind) -> &'static str {
     }
 }
 
-const KINDS: [(Kind, [f32; 4]); 4] = [
-    (Kind::Road, [0.28, 0.28, 0.29, 1.0]),
-    (Kind::Verge, [0.29, 0.41, 0.18, 1.0]),
-    (Kind::Terrain, [0.38, 0.40, 0.24, 1.0]),
-    (Kind::Wall, [0.8, 0.2, 0.2, 0.3]),
+/// Flat-colour materials: one per kind, and per surface for roads.
+const KINDS: [(Kind, Surface, &str, [f32; 4]); 6] = [
+    (Kind::Road, Surface::Asphalt, "road", [0.28, 0.28, 0.29, 1.0]),
+    (Kind::Verge, Surface::Asphalt, "verge", [0.29, 0.41, 0.18, 1.0]),
+    (Kind::Terrain, Surface::Asphalt, "terrain", [0.38, 0.40, 0.24, 1.0]),
+    (Kind::Wall, Surface::Asphalt, "wall", [0.8, 0.2, 0.2, 0.3]),
+    (Kind::Road, Surface::Gravel, "gravel_road", [0.50, 0.46, 0.40, 1.0]),
+    (Kind::Road, Surface::Dirt, "dirt_road", [0.42, 0.34, 0.24, 1.0]),
 ];
+
+fn material_of(m: &Mesh) -> usize {
+    let surface = if m.kind == Kind::Road {
+        m.surface
+    } else {
+        Surface::Asphalt
+    };
+    KINDS
+        .iter()
+        .position(|(k, s, _, _)| *k == m.kind && *s == surface)
+        .expect("every kind has a material")
+}
 
 struct Bin {
     data: Vec<u8>,
@@ -86,10 +101,7 @@ impl Bin {
         // Meshes with their own image use that image's material, after the per-kind ones.
         let material = match m.image {
             Some(i) => KINDS.len() + i,
-            None => KINDS
-                .iter()
-                .position(|(k, _)| *k == m.kind)
-                .expect("every kind has a material"),
+            None => material_of(m),
         };
         json!({
             "name": m.name,
@@ -125,12 +137,12 @@ pub fn glb(track: &Track) -> Vec<u8> {
     let mut nodes = Vec::new();
     for (i, m) in track.meshes.iter().enumerate() {
         meshes.push(bin.mesh(m));
-        nodes.push(json!({"name": m.name, "mesh": i, "extras": {"kind": kind_name(m.kind), "visible": m.renderable}}));
+        nodes.push(json!({"name": m.name, "mesh": i, "extras": {"kind": kind_name(m.kind), "surface": m.surface, "visible": m.renderable}}));
     }
     let mut materials: Vec<Value> = KINDS
         .iter()
-        .map(|(k, c)| {
-            let mut m = json!({"name": kind_name(*k), "pbrMetallicRoughness": {"baseColorFactor": c, "metallicFactor": 0.0, "roughnessFactor": 0.9}});
+        .map(|(_, _, name, c)| {
+            let mut m = json!({"name": name, "pbrMetallicRoughness": {"baseColorFactor": c, "metallicFactor": 0.0, "roughnessFactor": 0.9}});
             if c[3] < 1.0 {
                 m["alphaMode"] = json!("BLEND");
             }
