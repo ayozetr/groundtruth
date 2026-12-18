@@ -124,7 +124,8 @@ cargo test --workspace
 ```
 
 GitHub Actions runs `cargo fmt --check`, `cargo clippy -D warnings` and the tests on Linux and
-Windows for every push to `main` and every pull request (`.github/workflows/ci.yml`).
+Windows for every push to `main` and every pull request (`.github/workflows/ci.yml`). Dependabot proposes
+dependency and action updates weekly (`.github/dependabot.yml`).
 
 Set `GT_TEST_DEM` to a Copernicus tile (`Copernicus_DSM_COG_10_N28_00_W017_00_DEM.tif`) to also
 check real DEM reading against Teide's summit, `GT_TEST_MDT` to a saved MDT05 answer for
