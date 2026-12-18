@@ -25,16 +25,66 @@ const COVERAGE: &str = "Elevacion4258_5";
 /// Tiles are this many degrees square (about 2 km): small enough to fetch only along the route.
 pub const TILE_DEG: f64 = 0.02;
 
-/// Rough boxes around Spain's territory with MDT05 data; outside them the service isn't asked.
-const SPAIN: [(f64, f64, f64, f64); 2] = [
-    (35.1, -9.6, 44.0, 4.6),    // Peninsula, Balearics, Ceuta, Melilla
-    (27.5, -18.3, 29.6, -13.2), // Canaries
+/// Spain's mainland as a rough polygon (latitude, longitude): the Portuguese border and the Pyrenees
+/// follow the real line within a few km, the coasts run out to sea. Portugal, Andorra and France
+/// are outside. Islands and the African cities are boxes.
+const MAINLAND: [(f64, f64); 32] = [
+    (44.20, -9.90),
+    (41.87, -9.90),
+    (41.87, -8.87),
+    (42.12, -8.20),
+    (41.92, -7.20),
+    (41.98, -6.58),
+    (41.60, -6.20),
+    (41.20, -6.70),
+    (40.90, -6.85),
+    (40.25, -6.85),
+    (39.67, -7.53),
+    (39.10, -7.00),
+    (38.90, -7.03),
+    (38.75, -7.25),
+    (38.20, -7.30),
+    (37.55, -7.50),
+    (37.17, -7.40),
+    (35.90, -7.40),
+    (35.90, -1.50),
+    (37.40, 0.60),
+    (40.20, 1.20),
+    (41.40, 3.60),
+    (42.43, 3.25),
+    (42.45, 2.10),
+    (42.43, 1.78),
+    (42.43, 1.42),
+    (42.65, 1.40),
+    (42.75, 0.60),
+    (42.85, -0.40),
+    (43.05, -1.10),
+    (43.38, -1.79),
+    (44.20, -1.79),
+];
+
+const ISLANDS: [(f64, f64, f64, f64); 4] = [
+    (38.60, 1.10, 40.15, 4.40),     // Balearics
+    (27.50, -18.30, 29.60, -13.20), // Canaries
+    (35.85, -5.40, 35.93, -5.27),   // Ceuta
+    (35.26, -2.98, 35.32, -2.91),   // Melilla
 ];
 
 pub fn in_spain(p: LatLon) -> bool {
-    SPAIN
+    if ISLANDS
         .iter()
         .any(|&(s, w, n, e)| p.lat >= s && p.lat <= n && p.lon >= w && p.lon <= e)
+    {
+        return true;
+    }
+    let mut inside = false;
+    for k in 0..MAINLAND.len() {
+        let (a, b) = (MAINLAND[k], MAINLAND[(k + 1) % MAINLAND.len()]);
+        if (a.0 > p.lat) != (b.0 > p.lat) && p.lon < a.1 + (p.lat - a.0) * (b.1 - a.1) / (b.0 - a.0) {
+            inside = !inside;
+        }
+    }
+    inside
 }
 
 /// An ArcGrid ASCII grid. Rows run north to south.
@@ -266,8 +316,39 @@ cellsize     0.010000000000\r\n 10.000 20.000 30.000 40.000\r\n 50.000 60.000 70
 
     #[test]
     fn knows_roughly_where_spain_is() {
-        assert!(in_spain(LatLon::new(28.4, -16.4)));
-        assert!(in_spain(LatLon::new(40.4, -3.7)));
-        assert!(!in_spain(LatLon::new(48.8, 2.3)));
+        let yes = [
+            (28.4, -16.4, "Tenerife"),
+            (40.4, -3.7, "Madrid"),
+            (39.57, 2.65, "Palma"),
+            (38.88, -6.97, "Badajoz"),
+            (38.68, -7.10, "Olivenza"),
+            (42.24, -8.72, "Vigo"),
+            (42.00, -7.00, "Ourense border side"),
+            (43.32, -1.98, "San Sebastián"),
+            (42.43, 1.0, "Pallars, Pyrenees"),
+            (42.36, 1.46, "La Seu d'Urgell"),
+            (36.72, -4.42, "Málaga"),
+            (41.39, 2.17, "Barcelona"),
+            (35.89, -5.32, "Ceuta"),
+        ];
+        let no = [
+            (38.80, -9.38, "Sintra"),
+            (41.15, -8.61, "Porto"),
+            (38.88, -7.16, "Elvas"),
+            (39.02, -7.07, "Campo Maior"),
+            (41.80, -6.76, "Bragança"),
+            (37.02, -7.93, "Faro"),
+            (42.51, 1.52, "Andorra la Vella"),
+            (43.49, -1.47, "Bayonne"),
+            (42.70, 2.89, "Perpignan"),
+            (48.8, 2.3, "Paris"),
+            (34.02, -6.84, "Rabat"),
+        ];
+        for (lat, lon, name) in yes {
+            assert!(in_spain(LatLon::new(lat, lon)), "{name} should be in Spain");
+        }
+        for (lat, lon, name) in no {
+            assert!(!in_spain(LatLon::new(lat, lon)), "{name} shouldn't be in Spain");
+        }
     }
 }
