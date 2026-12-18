@@ -166,7 +166,8 @@ Groundtruth reads them from your own install each time and ships none of them. T
 come from the game's own shared materials (asphalt, grass, sand), so the package carries only
 geometry and layout. Guardrails, stone walls and trees are the game's own models (its metal
 guardrail and posts, its stone wall cut to 1.2 m, Aleppo and stone pines), placed as instances
-where ours stand; ours stay as unseen solid walls and trunks. Orthophotos drape the terrain as
+where ours stand; ours stay as unseen solid walls and trunks. The game's inflatable arch stands over
+the start and finish lines, as at its own rally events. Orthophotos drape the terrain as
 in AC (BC1 textures in the game's tiled form). No other tool's track registry is merged with ours: whichever registry the game reads last lists its
 tracks.
 
@@ -203,6 +204,10 @@ Lat(28.41,28.42) Long(-16.40,-16.39) to check MDT05 reading, `GT_TEST_PNOA` to a
 ## Documentation
 
 - [`docs/research/`](docs/research/): Assetto Corsa Rally, AC EVO, the AC SDK.
+
+## Support
+
+If Groundtruth is useful to you, you can support it on [Ko-fi](https://ko-fi.com/ayozetr).
 
 ## Licence
 

@@ -112,6 +112,9 @@ const PINES: [Model; 2] = [
         height: 17.5,
     },
 ];
+/// The game's inflatable start arch: its mesh and the width between its feet (along its x).
+const ARCH: &str = "content\\tracks\\common_assets\\meshes\\props\\inflatable_arc\\inflatable_arc_free.mesh";
+const ARCH_WIDTH_M: f32 = 10.5;
 /// Props are grouped into instance sets by squares of this side, so the game can cull them.
 const PROP_CELL_M: f32 = 250.0;
 /// Our walls are 1.2 m tall; the game's stone wall is cut down to that.
@@ -673,6 +676,26 @@ impl Package {
                 zone("event_timeline_finish", &v.layout.finish_gate, Some("Finish_B")),
             ] });
             files.push((format!("{containers}\\atob_{stem}.scene"), enc("SceneData", atob)?));
+
+            // The game's inflatable arch over the start and finish lines, as at its rally events:
+            // seen only (its feet stand off the road), stretched to the road's width.
+            for (what, gate) in [("start", &v.layout.start_gate), ("finish", &v.layout.finish_gate)] {
+                let (l, r) = (axes(gate[0].pos), axes(gate[1].pos));
+                let mid = [(l[0] + r[0]) / 2.0, (l[1] + r[1]) / 2.0, (l[2] + r[2]) / 2.0];
+                let width = ((l[0] - r[0]).powi(2) + (l[2] - r[2]).powi(2)).sqrt();
+                let sx = ((width + 3.0) / ARCH_WIDTH_M).max(1.0);
+                let name = format!("arch_{stem}_{what}");
+                let mut a = actor(
+                    &name,
+                    &format!("{id}:{name}"),
+                    &["SMesh"],
+                    json!({ "position": v3(mid), "rotation": { "x": 0.0, "y": yaw(gate[0].forward), "z": 0.0 },
+                            "scale": { "x": sx, "y": 1.0, "z": 1.0 } }),
+                    json!({ "static_mesh": { "mesh_path": ARCH } }),
+                );
+                a["activeDistanceOverride"] = json!(100000.0);
+                actors.push(a);
+            }
 
             // The AI line.
             let layout_path = format!("{containers}\\layout_{stem}");

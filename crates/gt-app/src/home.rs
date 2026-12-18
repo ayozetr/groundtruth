@@ -9,8 +9,21 @@ use egui::{Align2, FontId, Rect, Sense, Shape, Stroke, UiBuilder, pos2, vec2};
 const CARD_H: f32 = 250.0;
 const GAP: f32 = 18.0;
 
+/// The project's page, its author and where to support it.
+const REPO: &str = "https://github.com/ayozetr/groundtruth";
+const AUTHOR: &str = "https://github.com/ayozetr";
+const KOFI: &str = "https://ko-fi.com/ayozetr";
+
 pub fn show(app: &mut App, ui: &mut egui::Ui) {
     let mut open: Option<Stage> = None;
+    egui::Panel::bottom("about")
+        .frame(
+            egui::Frame::new()
+                .fill(theme::SHEET)
+                .inner_margin(egui::Margin::symmetric(32, 10)),
+        )
+        .show_separator_line(false)
+        .show(ui, about);
     egui::CentralPanel::default()
         .frame(
             egui::Frame::new()
@@ -218,4 +231,14 @@ fn confirm_delete(app: &mut App, ctx: &egui::Context) {
     if close {
         app.confirm_delete = None;
     }
+}
+
+/// One quiet line: the version, then the code, its author and Ko-fi as links.
+fn about(ui: &mut egui::Ui) {
+    ui.horizontal(|ui| {
+        ui.label(theme::muted(format!("Groundtruth {}", env!("CARGO_PKG_VERSION"))));
+        ui.hyperlink_to(t("Código", "Source"), REPO);
+        ui.hyperlink_to("ayozetr", AUTHOR);
+        ui.hyperlink_to(t("Invítame a un café en Ko-fi", "Buy me a coffee on Ko-fi"), KOFI);
+    });
 }
