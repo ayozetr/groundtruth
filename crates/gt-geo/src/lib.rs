@@ -1,0 +1,10 @@
+//! Geographic input for Groundtruth: the local metric frame, OpenStreetMap roads, routing between
+//! points, and elevation (Copernicus GLO-30).
+
+pub mod dem;
+pub mod http;
+pub mod local;
+pub mod osm;
+pub mod route;
+
+pub use local::{LatLon, LocalFrame};

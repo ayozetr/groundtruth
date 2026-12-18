@@ -1,0 +1,151 @@
+//! HTTP with an on-disk cache. Every download is keyed by its URL (and body, for POSTs) so a second
+//! build of the same area works offline and doesn't load the public services again.
+
+use anyhow::{Context, Result};
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+/// Identifies the tool to the public services, as their usage policies ask. No personal data.
+pub const USER_AGENT: &str = concat!(
+    "groundtruth/",
+    env!("CARGO_PKG_VERSION"),
+    " (open-source AC track generator)"
+);
+
+/// Responses can be large (a Copernicus tile is 5-30 MB, an Overpass answer for a big area more).
+const BODY_LIMIT: u64 = 512 * 1024 * 1024;
+
+pub struct Client {
+    agent: ureq::Agent,
+    cache: PathBuf,
+}
+
+/// What a GET found: a body, or a definite "no such resource" (a missing DEM tile over the sea).
+pub enum Fetched {
+    Body(Vec<u8>),
+    Missing,
+}
+
+impl Client {
+    pub fn new(cache: PathBuf) -> Result<Self> {
+        std::fs::create_dir_all(&cache).with_context(|| format!("creating cache {}", cache.display()))?;
+        let agent = ureq::Agent::config_builder()
+            .user_agent(USER_AGENT)
+            .timeout_global(Some(Duration::from_secs(300)))
+            .http_status_as_error(false)
+            .build()
+            .into();
+        Ok(Self { agent, cache })
+    }
+
+    /// `$XDG_CACHE_HOME/groundtruth`, else `~/.cache/groundtruth`, else `%LOCALAPPDATA%\groundtruth`.
+    pub fn default_cache_dir() -> PathBuf {
+        if let Some(d) = std::env::var_os("XDG_CACHE_HOME").filter(|v| !v.is_empty()) {
+            return PathBuf::from(d).join("groundtruth");
+        }
+        if let Some(d) = std::env::var_os("LOCALAPPDATA").filter(|v| !v.is_empty()) {
+            return PathBuf::from(d).join("groundtruth");
+        }
+        let home = std::env::var_os("HOME")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from("."));
+        home.join(".cache").join("groundtruth")
+    }
+
+    fn cache_path(&self, kind: &str, key: &str) -> PathBuf {
+        self.cache.join(kind).join(format!("{:016x}", fnv1a(key.as_bytes())))
+    }
+
+    /// GET with cache. 403/404 count as `Missing` (and are cached as such, as an empty marker file).
+    pub fn get(&self, kind: &str, url: &str) -> Result<Fetched> {
+        let path = self.cache_path(kind, url);
+        let missing = path.with_extension("missing");
+        if missing.exists() {
+            return Ok(Fetched::Missing);
+        }
+        if let Ok(b) = std::fs::read(&path) {
+            return Ok(Fetched::Body(b));
+        }
+        let mut resp = self.agent.get(url).call().with_context(|| format!("GET {url}"))?;
+        let status = resp.status().as_u16();
+        if status == 403 || status == 404 {
+            write_atomic(&missing, b"")?;
+            return Ok(Fetched::Missing);
+        }
+        anyhow::ensure!(status == 200, "GET {url}: HTTP {status}");
+        let body = resp.body_mut().with_config().limit(BODY_LIMIT).read_to_vec()?;
+        write_atomic(&path, &body)?;
+        Ok(Fetched::Body(body))
+    }
+
+    /// POST a form to the first of `urls` that answers 200 with a body `reject` accepts (returns None
+    /// for), retrying the set with exponential backoff while they're busy (429, 502, 503, 504, or a
+    /// rejected body). Cached by the form body.
+    pub fn post_form(
+        &self,
+        kind: &str,
+        urls: &[&str],
+        form: &[(&str, &str)],
+        reject: impl Fn(&[u8]) -> Option<String>,
+    ) -> Result<Vec<u8>> {
+        let key: String = form.iter().map(|(k, v)| format!("{k}={v}\n")).collect();
+        let path = self.cache_path(kind, &key);
+        if let Ok(b) = std::fs::read(&path) {
+            return Ok(b);
+        }
+        let mut wait = Duration::from_secs(2);
+        let mut last = String::new();
+        for _round in 0..6 {
+            for url in urls {
+                match self.agent.post(*url).send_form(form.iter().copied()) {
+                    Ok(mut resp) => {
+                        let status = resp.status().as_u16();
+                        if status == 200 {
+                            let body = resp.body_mut().with_config().limit(BODY_LIMIT).read_to_vec()?;
+                            // A busy server can answer 200 with an error page: never cache that.
+                            match reject(&body) {
+                                None => {
+                                    write_atomic(&path, &body)?;
+                                    return Ok(body);
+                                }
+                                Some(why) => {
+                                    last = format!("{url}: {why}");
+                                    continue;
+                                }
+                            }
+                        }
+                        let text = resp.body_mut().read_to_string().unwrap_or_default();
+                        last = format!("{url}: HTTP {status}: {}", text.chars().take(200).collect::<String>());
+                        if ![429, 502, 503, 504].contains(&status) {
+                            anyhow::bail!("{last}");
+                        }
+                    }
+                    Err(e) => last = format!("{url}: {e}"),
+                }
+            }
+            std::thread::sleep(wait);
+            wait *= 2;
+        }
+        anyhow::bail!("every server failed; last error: {last}")
+    }
+}
+
+fn write_atomic(path: &Path, data: &[u8]) -> Result<()> {
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    let tmp = path.with_extension("part");
+    std::fs::write(&tmp, data).with_context(|| format!("writing {}", tmp.display()))?;
+    std::fs::rename(&tmp, path)?;
+    Ok(())
+}
+
+/// FNV-1a: a stable cache key that doesn't need another dependency. Collisions don't matter at this scale.
+pub fn fnv1a(data: &[u8]) -> u64 {
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    for b in data {
+        h ^= *b as u64;
+        h = h.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    h
+}

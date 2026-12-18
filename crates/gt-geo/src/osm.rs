@@ -1,0 +1,223 @@
+//! Drivable roads from OpenStreetMap, through the Overpass API.
+
+use crate::http::Client;
+use crate::local::LatLon;
+use anyhow::{Context, Result};
+use serde::Deserialize;
+use std::collections::HashMap;
+
+/// Public Overpass instances, tried in order. The main one is often at capacity; the others mirror it.
+pub const OVERPASS_URLS: &[&str] = &[
+    "https://overpass-api.de/api/interpreter",
+    "https://overpass.private.coffee/api/interpreter",
+    "https://maps.mail.ru/osm/tools/overpass/api/interpreter",
+];
+
+/// The `highway` values a car can drive on. Paths, footways, cycleways and the like are left out.
+pub const DRIVABLE: &[&str] = &[
+    "motorway",
+    "motorway_link",
+    "trunk",
+    "trunk_link",
+    "primary",
+    "primary_link",
+    "secondary",
+    "secondary_link",
+    "tertiary",
+    "tertiary_link",
+    "unclassified",
+    "residential",
+    "living_street",
+    "service",
+    "track",
+    "road",
+];
+
+#[derive(Debug, Clone, Copy)]
+pub struct BBox {
+    pub south: f64,
+    pub west: f64,
+    pub north: f64,
+    pub east: f64,
+}
+
+impl BBox {
+    /// The smallest box holding `points`, grown by `margin_m` metres on every side.
+    pub fn around(points: &[LatLon], margin_m: f64) -> Self {
+        let mut b = BBox {
+            south: 90.0,
+            west: 180.0,
+            north: -90.0,
+            east: -180.0,
+        };
+        for p in points {
+            b.south = b.south.min(p.lat);
+            b.north = b.north.max(p.lat);
+            b.west = b.west.min(p.lon);
+            b.east = b.east.max(p.lon);
+        }
+        let dlat = margin_m / 111_320.0;
+        let dlon = margin_m / (111_320.0 * ((b.south + b.north) / 2.0).to_radians().cos().max(1e-6));
+        BBox {
+            south: b.south - dlat,
+            west: b.west - dlon,
+            north: b.north + dlat,
+            east: b.east + dlon,
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct Way {
+    pub id: i64,
+    pub nodes: Vec<i64>,
+    pub tags: HashMap<String, String>,
+}
+
+impl Way {
+    pub fn tag(&self, k: &str) -> Option<&str> {
+        self.tags.get(k).map(String::as_str)
+    }
+}
+
+#[derive(Debug, Default)]
+pub struct RoadData {
+    pub nodes: HashMap<i64, LatLon>,
+    pub ways: Vec<Way>,
+}
+
+#[derive(Deserialize)]
+struct Answer {
+    elements: Vec<Element>,
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "type", rename_all = "lowercase")]
+enum Element {
+    Node {
+        id: i64,
+        lat: f64,
+        lon: f64,
+    },
+    Way {
+        id: i64,
+        nodes: Vec<i64>,
+        #[serde(default)]
+        tags: HashMap<String, String>,
+    },
+    #[serde(other)]
+    Other,
+}
+
+pub fn query(bbox: BBox) -> String {
+    let filter = DRIVABLE.join("|");
+    format!(
+        "[out:json][timeout:120];way[\"highway\"~\"^({filter})$\"]({:.6},{:.6},{:.6},{:.6});(._;>;);out body;",
+        bbox.south, bbox.west, bbox.north, bbox.east
+    )
+}
+
+pub fn parse(json: &[u8]) -> Result<RoadData> {
+    let answer: Answer = serde_json::from_slice(json).context("parsing the Overpass answer")?;
+    let mut data = RoadData::default();
+    for e in answer.elements {
+        match e {
+            Element::Node { id, lat, lon } => {
+                data.nodes.insert(id, LatLon::new(lat, lon));
+            }
+            Element::Way { id, nodes, tags } => data.ways.push(Way { id, nodes, tags }),
+            Element::Other => {}
+        }
+    }
+    // A way whose nodes the answer lacks can't be drawn; Overpass's recurse should prevent it, but a
+    // truncated answer would leave the route silently wrong, so say so.
+    let missing = data
+        .ways
+        .iter()
+        .flat_map(|w| &w.nodes)
+        .filter(|n| !data.nodes.contains_key(n))
+        .count();
+    anyhow::ensure!(
+        missing == 0,
+        "the Overpass answer lacks {missing} way nodes (truncated?)"
+    );
+    Ok(data)
+}
+
+pub fn fetch(client: &Client, bbox: BBox) -> Result<RoadData> {
+    let q = query(bbox);
+    let body = client.post_form("overpass", OVERPASS_URLS, &[("data", &q)], reject)?;
+    parse(&body)
+}
+
+/// Overpass reports overload and timeouts with HTTP 200: as an HTML/XML page, or as JSON whose
+/// `remark` says the query failed (with the elements cut short). Neither is a usable answer.
+pub fn reject(body: &[u8]) -> Option<String> {
+    let start = body.iter().position(|b| !b.is_ascii_whitespace()).map(|i| body[i]);
+    if start != Some(b'{') {
+        let text = String::from_utf8_lossy(&body[..body.len().min(4000)]);
+        let msg = text
+            .lines()
+            .find(|l| l.contains("Error"))
+            .unwrap_or("not JSON")
+            .trim()
+            .to_string();
+        return Some(format!(
+            "Overpass error page: {}",
+            msg.chars().take(200).collect::<String>()
+        ));
+    }
+    #[derive(Deserialize)]
+    struct Remark {
+        remark: Option<String>,
+    }
+    match serde_json::from_slice::<Remark>(body) {
+        Ok(Remark { remark: Some(r) }) if r.contains("error") => Some(format!("Overpass remark: {r}")),
+        Ok(_) => None,
+        Err(e) => Some(format!("unreadable Overpass JSON: {e}")),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_nodes_and_ways() {
+        let json = br#"{"version":0.6,"elements":[
+            {"type":"node","id":1,"lat":28.1,"lon":-16.1},
+            {"type":"node","id":2,"lat":28.2,"lon":-16.2},
+            {"type":"way","id":10,"nodes":[1,2],"tags":{"highway":"tertiary","width":"6"}}]}"#;
+        let d = parse(json).unwrap();
+        assert_eq!(d.nodes.len(), 2);
+        assert_eq!(d.ways[0].tag("width"), Some("6"));
+    }
+
+    #[test]
+    fn rejects_a_way_with_missing_nodes() {
+        let json = br#"{"elements":[{"type":"way","id":10,"nodes":[1,2],"tags":{}}]}"#;
+        assert!(parse(json).is_err());
+    }
+
+    #[test]
+    fn rejects_overpass_error_answers() {
+        let html = b"<?xml version=\"1.0\"?>\n<html><body><p><strong>Error</strong>: runtime error: timeout. The server is probably too busy</p></body></html>";
+        assert!(reject(html).unwrap().contains("Error"));
+        let partial =
+            br#"{"elements":[],"remark":"runtime error: Query timed out in \"query\" at line 1 after 61 seconds."}"#;
+        assert!(reject(partial).unwrap().contains("timed out"));
+        assert!(reject(br#"{"version":0.6,"elements":[]}"#).is_none());
+    }
+
+    #[test]
+    fn query_names_the_box_and_the_classes() {
+        let q = query(BBox {
+            south: 1.0,
+            west: 2.0,
+            north: 3.0,
+            east: 4.0,
+        });
+        assert!(q.contains("(1.000000,2.000000,3.000000,4.000000)"));
+        assert!(q.contains("tertiary|tertiary_link"));
+    }
+}
