@@ -272,10 +272,13 @@ fn plan_with(data: &RoadData, waypoints: &[LatLon], max_snap_m: f64, one_way: bo
     })
 }
 
-/// The cheapest path from `from` to `to`: its nodes, and each step's way and whether it runs along it.
-fn shortest(graph: &HashMap<i64, Vec<Edge>>, from: i64, to: i64) -> Option<(Vec<i64>, Vec<(usize, bool)>)> {
+/// One step of a path: its way, and whether it runs along it as drawn.
+type Step = (usize, bool);
+
+/// The cheapest path from `from` to `to`: its nodes and its steps.
+fn shortest(graph: &HashMap<i64, Vec<Edge>>, from: i64, to: i64) -> Option<(Vec<i64>, Vec<Step>)> {
     let mut dist: HashMap<i64, f64> = HashMap::from([(from, 0.0)]);
-    let mut prev: HashMap<i64, (i64, (usize, bool))> = HashMap::new();
+    let mut prev: HashMap<i64, (i64, Step)> = HashMap::new();
     let mut heap = BinaryHeap::from([Item(0.0, from)]);
     while let Some(Item(d, u)) = heap.pop() {
         if u == to {
