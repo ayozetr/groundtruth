@@ -58,7 +58,11 @@ climb over the hill).
   the tags say nothing: no lines under 4 m wide or on gravel and dirt, edge lines only under 5 m,
   and otherwise edge lines and a centre line, dashed (4 m every 12 m) on the straights and solid
   from 60 m before to 60 m after any bend tighter than 150 m radius, where a driver can't see far
-  enough to overtake. An edge line breaks where a side road joins.
+  enough to overtake. An edge line breaks where a side road joins. Across each side road, just
+  outside the stage's edge, a stop line (solid, 0.4 m deep) where the map has a stop sign there and
+  a give-way line (0.8 m dashes, 0.4 m gaps) elsewhere: only on sealed side roads wide enough for
+  paint, of a class that gives way (trunk down to residential, not tracks or service roads), over
+  the lane coming up to the stage, or the whole road when it is narrower than 5 m.
 - **Terrain**: a 4 m grid out to `reach` metres either side. Under the road and a few metres past
   the verge it is held just below the road, then eases into the elevation model over 40 m, which
   makes cuttings and embankments. The terrain is continuous under the road, so there's nowhere to

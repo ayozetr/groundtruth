@@ -1041,6 +1041,42 @@ pub fn build(o: &Options, plan: Plan, progress: &mut dyn FnMut(Event)) -> Result
         );
     }
 
+    // Stop and give-way lines across the side roads that would have them: sealed roads wide
+    // enough for paint, of a class that meets a road with priority. A stop where the map has a
+    // stop sign, give way elsewhere.
+    let junction_lines: Vec<_> = side
+        .iter()
+        .map(|r| {
+            let w = &data.ways[side_ways[r.source]];
+            let class = matches!(
+                w.tag("highway"),
+                Some("trunk" | "primary" | "secondary" | "tertiary" | "unclassified" | "residential")
+            ) || w.tag("highway").is_some_and(|h| h.ends_with("_link"));
+            let painted = match road_marks(w).painted {
+                Some(p) => p,
+                None => class && r.surface.is_sealed() && r.width >= gt_mesh::markings::MIN_PAINTED_WIDTH_M,
+            };
+            painted.then(|| {
+                let stop = signs.iter().any(|s| {
+                    s.kind == gt_mesh::signs::SignKind::Stop
+                        && (s.pos[0] - r.line[0].0).hypot(s.pos[1] - r.line[0].1) < 30.0
+                });
+                if stop {
+                    gt_mesh::markings::Junction::Stop
+                } else {
+                    gt_mesh::markings::Junction::GiveWay
+                }
+            })
+        })
+        .collect();
+    let jl = gt_mesh::markings::junction_meshes(&p, &side, &junction_lines, h_ref);
+    say!(
+        Geometry,
+        "{} stop and give-way lines across the side roads",
+        junction_lines.iter().flatten().count()
+    );
+    meshes.extend(jl);
+
     let name = o
         .name
         .clone()

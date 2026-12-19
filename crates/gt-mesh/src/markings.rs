@@ -10,6 +10,8 @@ use crate::local;
 use crate::mesh::{Kind, Mesh};
 use crate::profile::Profile;
 use crate::road::CHUNK_M;
+use crate::side_roads::{SideRoad, point_at};
+use crate::terrain::StationIndex;
 
 /// What a stretch of road's tags say about its lines.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -118,6 +120,94 @@ pub fn marking_meshes(p: &Profile, h_ref: f64, segment_marks: &[Marks], gap: imp
     out
 }
 
+/// The line across a side road where it meets the stage.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Junction {
+    /// Solid: drivers stop.
+    Stop,
+    /// Dashed: drivers give way.
+    GiveWay,
+}
+
+/// A stop or give-way line is this deep along the side road...
+pub const JUNCTION_LINE_M: f64 = 0.4;
+/// ...its near side this far out from the stage's edge...
+pub const JUNCTION_OUT_M: f64 = 0.5;
+/// ...and a give-way line is dashes this long with gaps this long between.
+pub const GIVE_WAY_DASH_M: f64 = 0.8;
+pub const GIVE_WAY_GAP_M: f64 = 0.4;
+
+/// `junction_lines`: a stop or give-way line across each side road that has one (`lines`, one per
+/// road), just outside the stage's edge where the side road is level with it. The line spans the
+/// lane coming up to the stage (the side road's left, looking out from the junction), or the whole
+/// road when it is too narrow for two lanes.
+pub fn junction_meshes(p: &Profile, roads: &[SideRoad], lines: &[Option<Junction>], h_ref: f64) -> Vec<Mesh> {
+    let idx = StationIndex::new(p);
+    let mut m = Mesh::new("junction_lines", Kind::Marking);
+    m.cast_shadows = false;
+    for (r, line) in roads.iter().zip(lines) {
+        let Some(kind) = line else { continue };
+        let total: f64 = r
+            .line
+            .windows(2)
+            .map(|w| (w[1].0 - w[0].0).hypot(w[1].1 - w[0].1))
+            .sum();
+        // The first point out past the stage's edge.
+        let mut d = 0.0;
+        let found = loop {
+            if d > total.min(20.0) {
+                break None;
+            }
+            let q = point_at(&r.line, d);
+            match idx.nearest(q.0, q.1, 30.0) {
+                Some((i, dist)) if dist >= p.width[i] / 2.0 + JUNCTION_OUT_M => break Some((d, i)),
+                None => break None,
+                _ => d += 0.05,
+            }
+        };
+        let Some((d, i)) = found else { continue };
+        let (a, b) = (point_at(&r.line, d), point_at(&r.line, d + JUNCTION_LINE_M));
+        let l = (b.0 - a.0).hypot(b.1 - a.1);
+        if l < 1e-6 {
+            continue;
+        }
+        let dir = ((b.0 - a.0) / l, (b.1 - a.1) / l);
+        let left = (-dir.1, dir.0);
+        let half = r.width / 2.0 - 0.1;
+        let (from, to) = if r.width < MIN_CENTRE_WIDTH_M {
+            (-half, half)
+        } else {
+            (0.1, half)
+        };
+        // Level with the stage's edge, as the side road is across the verge.
+        let z = p.height[i] + 0.02 + LIFT_M - h_ref;
+        let mut put = |o0: f64, o1: f64| {
+            let at = |o: f64, along: f64| local(a.0 + left.0 * o + dir.0 * along, a.1 + left.1 * o + dir.1 * along, z);
+            let v0 = m.push_vertex(at(o1, 0.0), [0.0, 0.0]);
+            let v1 = m.push_vertex(at(o0, 0.0), [1.0, 0.0]);
+            let v2 = m.push_vertex(at(o0, JUNCTION_LINE_M), [1.0, 1.0]);
+            let v3 = m.push_vertex(at(o1, JUNCTION_LINE_M), [0.0, 1.0]);
+            // Counter-clockwise from above: far left, near left... (o1 is further left than o0).
+            m.push_quad(v0, v1, v2, v3);
+        };
+        match kind {
+            Junction::Stop => put(from, to),
+            Junction::GiveWay => {
+                let mut o = from;
+                while o < to - 0.1 {
+                    put(o, (o + GIVE_WAY_DASH_M).min(to));
+                    o += GIVE_WAY_DASH_M + GIVE_WAY_GAP_M;
+                }
+            }
+        }
+    }
+    if m.triangles.is_empty() {
+        return Vec::new();
+    }
+    m.compute_normals();
+    vec![m]
+}
+
 /// A quad of paint `width` wide, its middle `off` metres left of the centreline, from station `i`
 /// to station `j`, on the road's crowned surface.
 fn strip(m: &mut Mesh, p: &Profile, h_ref: f64, i: usize, j: usize, off: f64, width: f64) {
@@ -216,5 +306,40 @@ mod tests {
         let all = marking_meshes(&p, 100.0, &[], |_, _| false)[0].triangles.len();
         let cut = marking_meshes(&p, 100.0, &[], joins)[0].triangles.len();
         assert_eq!(all - cut, 2 * 5, "five metres of one edge line, two triangles a metre");
+    }
+
+    #[test]
+    fn stop_lines_are_solid_and_give_way_lines_dashed_across_the_lane_coming_in() {
+        // A straight stage east, 8 m wide, and two side roads 6 m wide going north from it.
+        let p = Profile::build(&[(0.0, 0.0), (400.0, 0.0)], &[8.0], |_, _| 100.0);
+        let road = |x: f64| SideRoad {
+            line: vec![(x, 0.0), (x, 40.0)],
+            width: 6.0,
+            surface: Surface::Asphalt,
+            source: 0,
+        };
+        let roads = [road(100.0), road(300.0)];
+        let meshes = junction_meshes(&p, &roads, &[Some(Junction::Stop), Some(Junction::GiveWay)], 100.0);
+        assert_eq!(meshes.len(), 1);
+        let m = &meshes[0];
+        let (stop, give): (Vec<&[f32; 3]>, Vec<&[f32; 3]>) = m.positions.iter().partition(|q| q[0] < 200.0);
+        // Out past the stage's edge, on the side road's left looking out (west of it), level.
+        for q in stop.iter().chain(&give) {
+            assert!(
+                q[1] >= (4.0 + JUNCTION_OUT_M - 0.01) as f32
+                    && q[1] <= (4.0 + JUNCTION_OUT_M + JUNCTION_LINE_M + 0.06) as f32
+            );
+            assert!((q[2] - (0.02 + LIFT_M) as f32).abs() < 1e-4);
+        }
+        assert!(stop.iter().all(|q| q[0] <= 100.0 - 0.09 && q[0] >= 97.0 - 0.01));
+        assert_eq!(stop.len(), 4, "one solid bar");
+        assert!(give.len() > 4, "dashes");
+        // Every face up.
+        for t in &m.triangles {
+            let v = t.map(|i| m.positions[i as usize]);
+            let z = (v[1][0] - v[0][0]) * (v[2][1] - v[0][1]) - (v[1][1] - v[0][1]) * (v[2][0] - v[0][0]);
+            assert!(z > 0.0);
+        }
+        assert!(junction_meshes(&p, &roads, &[None, None], 100.0).is_empty());
     }
 }

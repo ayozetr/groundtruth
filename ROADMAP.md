@@ -20,7 +20,7 @@ Where Groundtruth is going. Nothing here has a date; the order is the likely one
 ## Later
 
 - Better ground in more countries (Italy, Portugal's LiDAR terrain, …) where open data allows.
-- Kerbs from OSM where mapped; give-way and stop lines across side roads.
+- Kerbs from OSM where mapped.
 - More shared models in EVO (rocks, fences).
 
 ## Done

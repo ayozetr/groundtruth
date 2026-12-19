@@ -22,6 +22,7 @@ The work towards 0.1.
   own concrete in EVO); tunnels laid level through an open cutting.
 - Painted lines from OSM and the road's shape: edge lines, a centre line solid through blind bends
   and dashed elsewhere, none on narrow or unsealed roads; in EVO too, where the road had none.
+  Stop and give-way lines across the side roads.
 - Far ground out to 3 km, coarse and seen only, so the world doesn't end at the edge (the sea
   beside a coast road, the mountains behind).
 - No photo on banks too steep for one: bare ground instead of streaks.

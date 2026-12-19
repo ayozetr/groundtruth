@@ -82,7 +82,7 @@ pub fn find(p: &Profile, ways: &[RoadLine]) -> Vec<SideRoad> {
 }
 
 /// The point `d` metres along `line` (its end if shorter).
-fn point_at(line: &[(f64, f64)], d: f64) -> (f64, f64) {
+pub fn point_at(line: &[(f64, f64)], d: f64) -> (f64, f64) {
     let mut left = d;
     for w in line.windows(2) {
         let l = (w[1].0 - w[0].0).hypot(w[1].1 - w[0].1);
