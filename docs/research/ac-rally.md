@@ -1,6 +1,7 @@
 # Assetto Corsa Rally
 
-Research notes, 2026-12-18. Nothing here is tested by us yet: we don't have the game installed.
+Research notes, 2026-12-18; checked against the installed game on 2026-12-19 (below). Nothing
+has been built or loaded in the game yet.
 
 ## The game and modding
 
@@ -15,6 +16,30 @@ Research notes, 2026-12-18. Nothing here is tested by us yet: we don't have the 
   so packs from different authors overwrite each other's menus unless a tool merges the registries.
 - Packs are built against one game build and **break on updates** (acr-extrastages tags releases
   `b<build>-<version>` and rebuilds after each patch).
+
+## Checked on the installed game (2026-12-19)
+
+Steam app 3917090, build 26756580, 28 GB, installed under Proton. Only the plain-text manifests,
+the containers' headers and the program's strings were read; no asset was extracted.
+
+- **Containers**: every `pakchunk*.utoc` has container flags 9 (compressed, indexed): **not
+  encrypted, not signed**, with an all-zero encryption key GUID. `pakchunk0` also has a legacy
+  `.pak` (83 MB). So `~mods` containers aren't blocked by signing.
+- **Stages** (`Manifest_UFSFiles_Win64.txt`): ten stage levels in five rallies, each a `.umap`
+  under `acr/Content/Levels/` with a World Partition `_Generated_` folder of streaming cells and
+  a `…BakedOcclusionTextures` folder: Alsace (Munster, Saverne), Greece (Elatia, Loutraki),
+  Monte Carlo (Bollène, Sisteron), Sweden (Vårgåsen, Fredriksberg), Wales (Hafren North, Hafren
+  South); plus a service park per rally, an ice driving school (Livigno), the Wales menu level and
+  an empty one for dedicated servers.
+- **Menu pictures**: `acr/Content/Data/UITextures/Tracks/Tracks/<Rally>/<Stage>/`.
+- **The program** names stage configuration in its strings: `ConfigureStageVariants`,
+  `AutoFixStageConfigs`, `GetRallyWeekendStagesInfos`, `MaxStagesPerEvent`, and
+  `CareerGeneratedStage`. The engine version isn't in its plain strings (5.6.1 above is from the
+  community's notes).
+- **Pace notes** are FMOD banks (`FMB_Pacenotes.bank`) for the voice, and tables for the notes.
+
+What's still unknown can only be found by building a minimal pak and loading it: whether it
+needs a stage slot, how the menu registry merges, and how the game runs under Proton here.
 
 ## Anatomy of a stage
 
