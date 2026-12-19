@@ -85,6 +85,8 @@ fn look(m: &Mesh) -> Option<(&'static (&'static str, &'static str), Option<&'sta
         Kind::Barrier => (&SAND, Some("wall"), false),
         Kind::Building => (&SAND, Some("wall"), true),
         Kind::Roof => (&SAND, None, true),
+        // Painted lines: seen, not solid, so the paint never lifts a wheel.
+        Kind::Marking => (&SAND, None, true),
         // Stops and give-ways: the game's own signs stand in (props). Milestones: ours, with the
         // sign atlas.
         Kind::Sign if m.style == 0 => return None,
@@ -216,12 +218,13 @@ fn instances(props: &[gt_mesh::props::Prop]) -> std::collections::BTreeMap<(&'st
     sets
 }
 
-/// Building colours, as the other exporters draw them: three facades and the roofs.
-const COLOURS: [(&str, [u8; 3]); 4] = [
+/// Plain colours, as the other exporters draw them: three facades, the roofs and the road paint.
+const COLOURS: [(&str, [u8; 3]); 5] = [
     ("facade_0", [219, 212, 196]),
     ("facade_1", [214, 196, 161]),
     ("facade_2", [199, 161, 110]),
     ("roof", [128, 122, 115]),
+    ("paint", [226, 226, 219]),
 ];
 
 fn colour_material(root: &str, name: &str) -> String {
@@ -660,7 +663,7 @@ impl Package {
             ));
         }
 
-        // Plain colours for buildings: a small texture each, on the same material as the photos.
+        // Plain colours for buildings and paint: a small texture each, on the same material as the photos.
         for (name, rgb) in COLOURS {
             let tex = format!("{root}\\textures\\{name}.texture");
             let mut img = gt_mesh::image::Image::new(16, 16);
@@ -709,6 +712,7 @@ impl Package {
                 // Facades in their colours, roofs in theirs (the game's sand made them all alike).
                 (Kind::Building, None) => colour_material(&root, &format!("facade_{}", m.style.min(2))),
                 (Kind::Roof, None) => colour_material(&root, "roof"),
+                (Kind::Marking, None) => colour_material(&root, "paint"),
                 (Kind::Terrain, None) if ground_base.is_some() && m.tint.is_some() => {
                     bank_material(&root, m.tint.unwrap_or_default())
                 }

@@ -42,7 +42,8 @@ Under `content\tracks\<id>\`:
 ## Looks: the game's own
 
 - **Materials**: road, grass and gravel stand on the game's shared world-projected materials
-  (`asphalt_old`, `grass`, `sand`), so they need no textures of ours.
+  (`asphalt_old`, `grass`, `sand`), so they need no textures of ours. The painted lines are
+  meshes of their own on a plain off-white material.
 - **Orthophotos**: each a BC1 texture in the game's tiled form (every mip cut into 64 KiB tiles
   of 512 × 256 texels, row by row), with a material standing on a plain textured one of the game's,
   our image as its colour and its other maps off.

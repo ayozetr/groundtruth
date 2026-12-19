@@ -310,6 +310,18 @@ pub fn road_width(w: &Way) -> f64 {
     }
 }
 
+/// What a way's tags say about its painted lines: `lane_markings` and `overtaking`.
+pub fn road_marks(w: &Way) -> gt_mesh::markings::Marks {
+    gt_mesh::markings::Marks {
+        painted: match w.tag("lane_markings") {
+            Some("no") => Some(false),
+            Some("yes") => Some(true),
+            _ => None,
+        },
+        no_overtaking: matches!(w.tag("overtaking"), Some("no")),
+    }
+}
+
 /// What a way is made of, from OSM's `surface` (the classes mapcreator settled on):
 /// sealed, gravel (compacted, unpaved), or dirt (loose). An untagged `highway=track` is unsealed in
 /// its own right: dirt at `tracktype=grade4` or `grade5`, gravel otherwise. An untagged main road
@@ -771,6 +783,13 @@ pub fn build(o: &Options, plan: Plan, progress: &mut dyn FnMut(Event)) -> Result
         Vec::new()
     };
 
+    // The road's painted lines, the edge line broken where a side road joins.
+    let marks: Vec<_> = r.segment_way.iter().map(|&wi| road_marks(&data.ways[wi])).collect();
+    let lines =
+        gt_mesh::markings::marking_meshes(&p, h_ref, &marks, |e, n| gt_mesh::side_roads::on_any(&side, e, n, 0.5));
+    say!(Geometry, "road lines: {} stretches painted", lines.len());
+    meshes.extend(lines);
+
     // Where cameras mustn't stand: building footprints, and trunks.
     let mut obstacles: Vec<Vec<(f64, f64)>> = Vec::new();
     let mut trunks: Vec<(f64, f64)> = Vec::new();
@@ -1183,6 +1202,14 @@ mod tests {
         assert_eq!(road_width(&way(&[("highway", "secondary"), ("lanes", "1")])), 4.0);
         assert_eq!(road_width(&way(&[("highway", "secondary")])), 6.5);
         assert_eq!(road_width(&way(&[("highway", "track"), ("width", "200")])), 3.5);
+    }
+
+    #[test]
+    fn the_tags_say_whether_a_road_is_painted_and_overtaking_allowed() {
+        let m = road_marks(&way(&[("highway", "tertiary"), ("lane_markings", "no")]));
+        assert_eq!(m.painted, Some(false));
+        assert!(road_marks(&way(&[("overtaking", "no")])).no_overtaking);
+        assert_eq!(road_marks(&way(&[("highway", "primary")])), Default::default());
     }
 
     #[test]

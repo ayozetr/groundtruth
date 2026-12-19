@@ -66,6 +66,8 @@ fn ac_name(m: &Mesh, counters: &mut HashMap<Kind, usize>) -> (String, String) {
             ["facade_0", "facade_1", "facade_2"][m.style as usize % 3],
         ),
         Kind::Roof => (format!("ROOF_{k:03}"), "roof"),
+        // No leading digit: seen, not solid, so the paint never lifts a wheel.
+        Kind::Marking => (format!("MARKING_{k:03}"), "paint"),
         // No leading digit: seen, not solid. Drawn from the sign atlas (its image).
         Kind::Sign => (format!("SIGNS_{k:03}"), "roof"),
         // Solid, and seen: a rail or a stone wall.
@@ -92,10 +94,8 @@ fn ortho_material(i: usize) -> String {
 /// Textures (DXT1) and materials: the three tiled ones, then one per image of the track.
 fn materials(images: &[gt_mesh::Image]) -> (Vec<(String, Vec<u8>)>, Vec<Material>) {
     let mut textures = vec![
-        (
-            "road_marked.dds".to_string(),
-            dds::encode_dxt1(&textures::road_marked()),
-        ),
+        ("road.dds".to_string(), dds::encode_dxt1(&textures::road())),
+        ("paint.dds".to_string(), dds::encode_dxt1(&textures::paint())),
         ("grass.dds".to_string(), dds::encode_dxt1(&textures::grass())),
         ("ground.dds".to_string(), dds::encode_dxt1(&textures::ground())),
         (
@@ -124,7 +124,8 @@ fn materials(images: &[gt_mesh::Image]) -> (Vec<(String, Vec<u8>)>, Vec<Material
         ("stone_wall.dds".to_string(), dds::encode_dxt1(&textures::stone_wall())),
     ];
     let mut materials = vec![
-        Material::per_pixel("road", "road_marked.dds", 0.35, 0.42, 0.06, 28.0),
+        Material::per_pixel("road", "road.dds", 0.35, 0.42, 0.06, 28.0),
+        Material::per_pixel("paint", "paint.dds", 0.38, 0.46, 0.08, 20.0),
         Material::per_pixel("grass", "grass.dds", 0.36, 0.44, 0.005, 18.0),
         Material::per_pixel("terrain", "ground.dds", 0.36, 0.44, 0.005, 18.0),
         Material::per_pixel("gravel", "gravel_road.dds", 0.36, 0.44, 0.02, 15.0),

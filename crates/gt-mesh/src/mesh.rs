@@ -29,6 +29,8 @@ pub enum Kind {
     /// Guardrails and walls beside the road: visible and solid. Style 0 is a metal rail, 1 a
     /// stone wall.
     Barrier,
+    /// Painted road lines: visual only, just above the road, no shadows.
+    Marking,
 }
 
 #[derive(Debug, Clone)]

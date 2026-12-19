@@ -41,6 +41,7 @@ AC reads physics from mesh names: a leading digit makes a mesh a physics surface
 | Building | `1WALL_BUILDING_nnn` | one of three facades | solid |
 | Roof | `ROOF_nnn` | roof | none |
 | Sign | `SIGNS_nnn` | the sign atlas | none |
+| Marking | `MARKING_nnn` | paint | none |
 | Barrier | `1WALL_BARRIER_…` | rail (alpha-tested) or stone | solid |
 | Wall (ends, trunks) | `1WALL_…` | grass, unseen | solid |
 

@@ -39,9 +39,9 @@ fn shade(base: [f32; 3], k: f32) -> [u8; 4] {
     [c[0], c[1], c[2], 255]
 }
 
-/// Asphalt with white edge lines and a dashed centre line. `u` runs across the carriageway (0 at the
-/// left edge), `v` along it; the image covers `ROAD_REPEAT_M` metres, with a 4 m dash in it.
-pub fn road_marked() -> Image {
+/// Asphalt, unpainted: the lines are meshes of their own (`Kind::Marking`), where the road has
+/// them. `u` runs across the carriageway, `v` along it; the image covers `ROAD_REPEAT_M` metres.
+pub fn road() -> Image {
     let (w, h) = (256u32, 1024u32);
     let mut img = Image::new(w, h);
     for y in 0..h {
@@ -50,16 +50,15 @@ pub fn road_marked() -> Image {
             let grain = fbm(u, v * 4.0, 16, 7);
             let fine = hash(x, y, 11);
             let k = 0.85 + 0.25 * grain + 0.10 * (fine - 0.5);
-            let mut c = shade([72.0, 72.0, 74.0], k);
-            let edge = (0.025..0.045).contains(&u) || (0.955..0.975).contains(&u);
-            let centre = (0.49..0.51).contains(&u) && v < 4.0 / 12.0;
-            if edge || centre {
-                c = shade([228.0, 228.0, 222.0], 0.92 + 0.08 * grain);
-            }
-            img.put(x, y, c);
+            img.put(x, y, shade([72.0, 72.0, 74.0], k));
         }
     }
     img
+}
+
+/// Road paint: off-white, a little worn.
+pub fn paint() -> Image {
+    textured(64, [226.0, 226.0, 219.0], 13, 0.08)
 }
 
 /// An unsealed road, `u` across and `v` along as the asphalt: two darker, compacted wheel paths per
@@ -212,12 +211,9 @@ mod tests {
     }
 
     #[test]
-    fn road_has_lines_where_expected() {
-        let img = road_marked();
-        let px = |x: u32, y: u32| img.rgba[((y * img.width + x) * 4) as usize];
-        assert!(px(8, 500) > 180, "left edge line");
-        assert!(px(128, 100) > 180, "centre dash");
-        assert!(px(128, 900) < 140, "gap in the centre line");
-        assert!(px(64, 500) < 140, "plain asphalt");
+    fn the_road_is_bare_asphalt_and_the_paint_is_white() {
+        let img = road();
+        assert!(img.rgba.chunks(4).all(|p| p[0] < 140), "a line left in the asphalt");
+        assert!(paint().rgba.chunks(4).all(|p| p[0] > 180));
     }
 }

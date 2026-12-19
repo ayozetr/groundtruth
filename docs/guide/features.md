@@ -3,8 +3,10 @@
 Everything a Groundtruth track carries today, wherever the data allows. How each part is made is in
 [How a track is made](pipeline.md).
 
-- The road as OSM maps it, smoothed into a real alignment, with its width from the OSM tags, edge
-  lines and a dashed centre line.
+- The road as OSM maps it, smoothed into a real alignment, with its width from the OSM tags.
+- Painted lines where the road would have them: edge lines, and a centre line that is solid through
+  blind bends and where OSM bans overtaking, dashed elsewhere; none on narrow lanes or unsealed
+  roads, and broken where a side road joins.
 - Its surface from OSM: asphalt, gravel or dirt, each with its own grip, sound, texture and camber.
   On unsealed roads the AI is told to slow down, and the track is tagged `gravel` (and `rally` when
   more than half is unsealed).

@@ -8,6 +8,7 @@
 pub mod barriers;
 pub mod buildings;
 pub mod image;
+pub mod markings;
 pub mod mesh;
 pub mod profile;
 pub mod props;

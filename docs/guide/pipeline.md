@@ -46,8 +46,14 @@ station, its surface. Everything else is built along this profile.
 
 ## 4. Geometry
 
-- **Road**: a crowned carriageway (2% cross-fall sealed, 4.5% unsealed) in 200 m pieces, with edge
-  lines and a dashed centre line on sealed roads, and 3 m grass verges either side.
+- **Road**: a crowned carriageway (2% cross-fall sealed, 4.5% unsealed) in 200 m pieces, and 3 m
+  grass verges either side.
+- **Lines**: painted lines as meshes of their own, 1.5 cm above the asphalt, seen and not solid.
+  OSM's `lane_markings=no` leaves a road bare and `overtaking=no` makes its centre line solid. Where
+  the tags say nothing: no lines under 4 m wide or on gravel and dirt, edge lines only under 5 m,
+  and otherwise edge lines and a centre line, dashed (4 m every 12 m) on the straights and solid
+  from 60 m before to 60 m after any bend tighter than 150 m radius, where a driver can't see far
+  enough to overtake. An edge line breaks where a side road joins.
 - **Terrain**: a 4 m grid out to `reach` metres either side. Under the road and a few metres past
   the verge it is held just below the road, then eases into the elevation model over 40 m, which
   makes cuttings and embankments. The terrain is continuous under the road, so there's nowhere to
