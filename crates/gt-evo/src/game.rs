@@ -140,7 +140,9 @@ pub fn install(kspkg: &Path, game: &Game) -> Result<PathBuf> {
         kspkg.file_stem().and_then(|s| s.to_str()) == Some(reg.id.as_str()),
         "the package and its registration don't match"
     );
-    // EVO keeps content.kspkg open while it runs: check before touching anything.
+    // EVO keeps content.kspkg open while it runs: check before touching anything. Under Proton
+    // nothing locks the file against us, so look for the game's process too.
+    ensure!(!running(), "Assetto Corsa EVO is running: close it first");
     std::fs::OpenOptions::new()
         .append(true)
         .open(game.content())
@@ -165,6 +167,25 @@ pub fn install(kspkg: &Path, game: &Game) -> Result<PathBuf> {
     let _ = std::fs::remove_file(game.mods.join(REGISTRY));
     rebuild(game)?;
     Ok(game.content())
+}
+
+/// Whether the game is running. On Windows the file check covers it (the game holds content.kspkg
+/// open); elsewhere it runs under Proton, whose processes carry the program's name.
+pub fn running() -> bool {
+    #[cfg(windows)]
+    {
+        false
+    }
+    #[cfg(not(windows))]
+    {
+        std::fs::read_dir("/proc").into_iter().flatten().flatten().any(|e| {
+            std::fs::read(e.path().join("cmdline")).is_ok_and(|c| {
+                c.split(|b| *b == 0)
+                    .next()
+                    .is_some_and(|exe| exe.to_ascii_lowercase().ends_with(b"assettocorsaevo.exe"))
+            })
+        })
+    }
 }
 
 /// Puts the game's own track tables plus every kept Groundtruth track, with all its files, into
