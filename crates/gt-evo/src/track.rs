@@ -788,9 +788,13 @@ impl Package {
             // No pit lane on a stage; the game is given the racing line there too.
             files.push((format!("{root}\\layouts\\layout_{stem}.pitlane.aisplinedata"), ai));
 
+            // The game finds spawn points only in containers the main scene lists with the
+            // "Start Pos" tag (as its own tracks do); listed in an event alone, they're never seen.
             for (scene, tags) in [
                 (format!("layout_{stem}"), vec!["Container", "Spline"]),
                 (format!("timelines_{stem}"), vec!["Container", "Zone", "timelines"]),
+                (format!("spawnpoints_{stem}"), vec!["Container", "Start Pos"]),
+                (format!("atob_{stem}"), vec!["Container", "Zone"]),
             ] {
                 let mut c = actor(
                     &scene,
