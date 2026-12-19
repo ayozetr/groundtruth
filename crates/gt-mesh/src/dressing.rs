@@ -59,7 +59,7 @@ fn verge_height(p: &Profile, i: usize, out: f64) -> f64 {
 }
 
 /// Marker posts both sides, facing along the road, closer together in bends; none on a bridge (it
-/// has parapets), along a guardrail (`rails(side, s)`: it has reflectors of its own) or by a
+/// has parapets), in a tunnel, along a guardrail (`rails(side, s)`: it has reflectors of its own) or by a
 /// junction (`junctions`, distances along the stage).
 pub fn marker_posts(p: &Profile, h_ref: f64, rails: impl Fn(f64, f64) -> bool, junctions: &[f64]) -> Vec<Prop> {
     let mut out = Vec::new();
@@ -75,7 +75,7 @@ pub fn marker_posts(p: &Profile, h_ref: f64, rails: impl Fn(f64, f64) -> bool, j
             POST_STEP_M[0]
         };
         let clear = junctions.iter().all(|j| (j - s).abs() > POST_JUNCTION_CLEAR_M);
-        if clear && p.structure[i] != Structure::Bridge {
+        if clear && p.structure[i] == Structure::Ground {
             let (le, ln) = p.left(i);
             for side in [1.0, -1.0] {
                 if rails(side, s) {

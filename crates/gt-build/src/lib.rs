@@ -751,6 +751,12 @@ pub fn build(o: &Options, plan: Plan, progress: &mut dyn FnMut(Event)) -> Result
     let mut meshes = road::road_meshes(&p, h_ref);
     meshes.extend(road::end_walls(&p, h_ref));
     meshes.extend(gt_mesh::bridges::bridge_meshes(&p, h_ref, height));
+    {
+        let idx = terrain::StationIndex::new(&p);
+        meshes.extend(gt_mesh::bridges::tunnel_meshes(&p, h_ref, height, |e, n| {
+            terrain::ground_height(&p, &idx, e, n, height(e, n))
+        }));
+    }
     let mut ground = terrain::terrain_meshes(&p, o.reach, h_ref, height);
     if o.far_ground {
         let far = terrain::far_terrain(&p, o.reach, terrain::FAR_M, h_ref, height);

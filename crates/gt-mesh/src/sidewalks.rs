@@ -17,7 +17,7 @@ pub const FOOTWAY_WIDTH: f64 = 1.8;
 const MIN_RUN_M: f64 = 15.0;
 
 /// Which sides (left, right, for the stage's direction) have a footway at each station: the
-/// segments' (`segment_sides`), less bridges (they have their own), junctions (`gap(e, n)` asked
+/// segments' (`segment_sides`), less bridges and tunnels, junctions (`gap(e, n)` asked
 /// just outside the edge, as for the edge lines) and stretches under `MIN_RUN_M`.
 pub fn stations(p: &Profile, segment_sides: &[(bool, bool)], gap: impl Fn(f64, f64) -> bool) -> Vec<(bool, bool)> {
     let mut out: Vec<(bool, bool)> = (0..p.len())
@@ -26,7 +26,7 @@ pub fn stations(p: &Profile, segment_sides: &[(bool, bool)], gap: impl Fn(f64, f
             let (le, ln) = p.left(i);
             let open = |side: f64| {
                 let probe = side * (p.width[i] / 2.0 + GAP_PROBE_M);
-                p.structure[i] != Structure::Bridge && !gap(p.east[i] + le * probe, p.north[i] + ln * probe)
+                p.structure[i] == Structure::Ground && !gap(p.east[i] + le * probe, p.north[i] + ln * probe)
             };
             (l && open(1.0), r && open(-1.0))
         })

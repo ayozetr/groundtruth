@@ -80,12 +80,14 @@ pub fn ground_height(p: &Profile, idx: &StationIndex, e: f64, n: f64, dem: f64) 
             let base = p.height[i] - SINK;
             let t = smoothstep((d - p.width[i] / 2.0 - FLAT_OUT) / RAMP);
             let held = base + (dem - base) * t;
-            // A bridge leaves the valley under it as it is; only ground that would rise into the
-            // deck is held down.
-            if p.structure[i] == crate::profile::Structure::Bridge {
-                held.min(dem)
-            } else {
-                held
+            match p.structure[i] {
+                // A bridge leaves the valley under it as it is; only ground that would rise into
+                // the deck is held down.
+                crate::profile::Structure::Bridge => held.min(dem),
+                // A tunnel leaves the hill over it as it is, where there's enough of it over the
+                // tube; nearer its mouths the road runs in a cutting.
+                crate::profile::Structure::Tunnel if dem - p.height[i] >= crate::bridges::TUNNEL_COVER_M => dem,
+                _ => held,
             }
         }
         None => dem,
@@ -163,6 +165,9 @@ pub fn terrain_meshes(p: &Profile, reach: f64, h_ref: f64, dem: impl Fn(f64, f64
                     let b = vertex(&mut m, x + 1, y);
                     let c = vertex(&mut m, x + 1, y + 1);
                     let d = vertex(&mut m, x, y + 1);
+                    if into_tunnel(p, &idx, &m, [a, b, c, d], h_ref) {
+                        continue;
+                    }
                     m.push_quad(a, b, c, d);
                 }
             }
@@ -173,6 +178,29 @@ pub fn terrain_meshes(p: &Profile, reach: f64, h_ref: f64, dem: impl Fn(f64, f64
         }
     }
     meshes
+}
+
+/// Whether a ground quad (its corners) at a tunnel's mouth reaches from below the tube's crown to
+/// above it, over the tunnel: a slope that would close the mouth. The portal stands in its place.
+fn into_tunnel(p: &Profile, idx: &StationIndex, m: &Mesh, q: [u32; 4], h_ref: f64) -> bool {
+    use crate::bridges::{PORTAL_HALF_M, TUBE_CROWN_M};
+    let corners = q.map(|v| m.positions[v as usize]);
+    let (ce, cn) = (
+        corners.iter().map(|c| c[0] as f64).sum::<f64>() / 4.0,
+        corners.iter().map(|c| c[1] as f64).sum::<f64>() / 4.0,
+    );
+    let max_half = p.width.iter().cloned().fold(0.0, f64::max) / 2.0;
+    let Some((i, d)) = idx.nearest(ce, cn, max_half + PORTAL_HALF_M) else {
+        return false;
+    };
+    if p.structure[i] != crate::profile::Structure::Tunnel || d > p.width[i] / 2.0 + PORTAL_HALF_M {
+        return false;
+    }
+    let crown = p.height[i] - h_ref + TUBE_CROWN_M;
+    let (lo, hi) = corners.iter().fold((f64::MAX, f64::MIN), |(lo, hi), c| {
+        (lo.min(c[2] as f64), hi.max(c[2] as f64))
+    });
+    lo < crown + 0.5 && hi > crown
 }
 
 /// The far ground: out to this from the route, so the world doesn't end at the modelled ground's

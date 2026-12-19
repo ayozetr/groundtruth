@@ -12,7 +12,8 @@ Everything a Groundtruth track carries today, wherever the data allows. How each
   more than half is unsealed).
 - Footways with raised kerbs through villages, where OSM maps them.
 - Bridges from OSM: the road crosses level on a concrete deck with parapets and piers, over the
-  valley as it is. Tunnels are laid level too, through an open cutting.
+  valley as it is. Tunnels laid level through the hill, in a concrete tube with a portal at each
+  mouth, the hill left as it is over them.
 - Grass verges, and the ground out to 250 m either side shaped from the DEM, with cuttings and
   embankments where the road meets it. In Spain, France and Portugal the ground carries the real
   aerial photo (PNOA, BD ORTHO, DGT; 0.5 m per pixel by default), and in Spain and France it is
