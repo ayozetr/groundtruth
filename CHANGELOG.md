@@ -81,7 +81,8 @@ The work towards 0.1.
   in the real Saved Games folder, installs that leave the old track as it was if the game holds it.
 - Ready-made builds for both from the Release workflow.
 - A map or elevation service that answers with an error page shows as one short line (the page's
-  title), not a screen of HTML.
+  title), not a screen of HTML; one that is busy or briefly unreachable is asked again, after 1,
+  2 and 4 s, before the build gives up.
 - Tests for every crate; the app tested headless as a user would and at four window sizes; CI on
   Linux and Windows that also opens the real app.
 - Downloads cached and checked before caching; bad answers and odd input refused rather than

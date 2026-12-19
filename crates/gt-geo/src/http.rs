@@ -94,7 +94,8 @@ impl Client {
     /// GET with cache. A response `missing(status, body)` accepts is a definite "no such resource"
     /// (a DEM tile over the sea, an area outside a service's coverage): it's cached as such, as an
     /// empty marker file. A 200 body must pass `valid` before it's cached (services answer errors
-    /// with 200 too). Anything else is an error and isn't cached.
+    /// with 200 too). Anything else is an error and isn't cached. A busy or unreachable server
+    /// (429, 500, 502, 503, 504, or no answer) is asked again, after 1, 2 and 4 s.
     pub fn get(
         &self,
         kind: &str,
@@ -110,9 +111,28 @@ impl Client {
         if let Ok(b) = std::fs::read(&path) {
             return Ok(Fetched::Body(b));
         }
-        let mut resp = self.agent.get(url).call().with_context(|| format!("GET {url}"))?;
-        let status = resp.status().as_u16();
-        let body = resp.body_mut().with_config().limit(BODY_LIMIT).read_to_vec()?;
+        let mut wait = Duration::from_secs(1);
+        let (status, body) = loop {
+            let answer = self
+                .agent
+                .get(url)
+                .call()
+                .map_err(anyhow::Error::from)
+                .and_then(|mut resp| {
+                    let status = resp.status().as_u16();
+                    let body = resp.body_mut().with_config().limit(BODY_LIMIT).read_to_vec()?;
+                    Ok((status, body))
+                });
+            let busy = match &answer {
+                Ok((status, _)) => TRANSIENT.contains(status),
+                Err(_) => true,
+            };
+            if !busy || wait > Duration::from_secs(4) {
+                break answer.with_context(|| format!("GET {url}"))?;
+            }
+            std::thread::sleep(wait);
+            wait *= 2;
+        };
         if status != 200 {
             if missing(status, &body) {
                 write_atomic(&marker, b"")?;
@@ -234,6 +254,9 @@ impl Client {
     }
 }
 
+/// Answers that say "try again later".
+const TRANSIENT: [u16; 5] = [429, 500, 502, 503, 504];
+
 fn write_atomic(path: &Path, data: &[u8]) -> Result<()> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;
@@ -267,6 +290,43 @@ pub fn fnv1a(data: &[u8]) -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A server on localhost answering each request with the next of `answers` (status, body).
+    fn serve(answers: Vec<(u16, &'static str)>) -> String {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        std::thread::spawn(move || {
+            for (status, body) in answers {
+                let Ok((mut s, _)) = listener.accept() else { return };
+                let mut buf = [0u8; 4096];
+                let _ = s.read(&mut buf);
+                let _ = write!(
+                    s,
+                    "HTTP/1.1 {status} X\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+            }
+        });
+        format!("http://{addr}/tile")
+    }
+
+    #[test]
+    fn a_busy_server_is_asked_again_and_only_the_good_answer_is_kept() {
+        let dir = std::env::temp_dir().join(format!("gt-http-retry-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let client = Client::new(dir.clone()).unwrap();
+        let url = serve(vec![(503, "<title>busy</title>"), (200, "tile")]);
+        match client.get("t", &url, |_, _| false, |_| true).unwrap() {
+            Fetched::Body(b) => assert_eq!(b, b"tile"),
+            Fetched::Missing => panic!("missing"),
+        }
+        // A definite refusal isn't asked again.
+        let url = serve(vec![(403, "<title>Forbidden</title>"), (200, "late")]);
+        let err = client.get("t", &url, |_, _| false, |_| true).err().unwrap();
+        assert!(format!("{err:#}").contains("HTTP 403: Forbidden"), "{err:#}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn error_pages_are_cut_to_their_gist() {
