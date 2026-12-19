@@ -282,6 +282,43 @@ fn ortho_material_data(texture: &str, base: Option<&Value>) -> Value {
     })
 }
 
+/// The game's sand: a neutral ground with world-projected gravel for detail up close.
+pub const GROUND_BASE: &str = "content\\tracks\\common_assets\\materials\\sand.material";
+
+/// A ground photo's material: the game's [`GROUND_BASE`], whole, with the photo as its base
+/// colour (UVs as given; the sand's own base maps off) and the game's world-projected gravel layer
+/// over it, modulated by the base, so the detail that stays sharp up close takes the photo's
+/// colours. A photo alone, seen nearly edge-on from a driver's seat, blurs however it's loaded.
+/// (The arrangement, a UV base under world-projected detail layers with `Modulation_*BaseColor`
+/// on, is how converted tracks build their ground.)
+fn ground_photo_material_data(texture: &str, base: &Value) -> Value {
+    let mut m = base.clone();
+    if let Some(o) = m.as_object_mut() {
+        o.remove("baseMaterialPath");
+    }
+    m["resources"]["Base_BaseColorMap"] = json!({ "texture": texture });
+    for k in ["Base_NormalMap", "Base_AmbientOcclusionMap", "Base_RoughnessMap"] {
+        m["resources"][k] = json!({});
+    }
+    let f = |v: f32| json!({ "asFloat": v });
+    let white = json!({ "asVector4": { "x": 1.0, "y": 1.0, "z": 1.0, "w": 1.0 } });
+    for (k, v) in [
+        ("Base_Basecolor", white.clone()),
+        ("Base_HasBaseColorMap", f(1.0)),
+        ("Base_HasNormalMap", f(0.0)),
+        ("Base_HasAmbientOcclusionMap", f(0.0)),
+        ("Base_HasRoughnessMap", f(0.0)),
+        ("Base_UVscale", json!({ "asVector2": { "x": 1.0, "y": 1.0 } })),
+        ("Base_UVchannel", f(0.0)),
+        ("Red_Basecolor", white),
+        ("Modulation_BaseBaseColor", f(1.0)),
+        ("Modulation_RedBaseColor", f(1.0)),
+    ] {
+        m["variables"][k] = v;
+    }
+    m
+}
+
 /// A package's files and what lists it in the game.
 pub struct Package {
     pub id: String,
@@ -530,9 +567,14 @@ fn gate_quad(gate: &[Pose; 2], depth: f32) -> Value {
 }
 
 impl Package {
-    /// `photo_base`: the game's [`PHOTO_BASE`] material as JSON, read from the user's game (see
-    /// [`ortho_material_data`]).
-    pub fn build(t: &Track, schemas: &Schemas, photo_base: Option<&Value>) -> Result<Self> {
+    /// `photo_base` and `ground_base`: the game's [`PHOTO_BASE`] and [`GROUND_BASE`] materials as
+    /// JSON, read from the user's game (see [`ortho_material_data`], [`ground_photo_material_data`]).
+    pub fn build(
+        t: &Track,
+        schemas: &Schemas,
+        photo_base: Option<&Value>,
+        ground_base: Option<&Value>,
+    ) -> Result<Self> {
         let id = &t.id;
         let root = root(id);
         let enc = |name: &str, v: Value| -> Result<Vec<u8>> { schemas.encode(name, v) };
@@ -550,6 +592,14 @@ impl Package {
 
         // Orthophotos: a texture each, and a material standing on one of the game's plain textured
         // ones with our image as its colour and its other maps turned off.
+        // Photos on the ground: the game's ground detail, tinted by them (when the game's material
+        // could be read); other images (the sign atlas) plain.
+        let on_ground: std::collections::HashSet<usize> = t
+            .meshes
+            .iter()
+            .filter(|m| m.kind == Kind::Terrain)
+            .filter_map(|m| m.image)
+            .collect();
         for (i, img) in t.images.iter().enumerate() {
             let tex = format!("{root}\\textures\\ortho_{i:03}.texture");
             let (meta, mips) = crate::texture::bc1_whole(img);
@@ -557,7 +607,13 @@ impl Package {
             files.push((format!("{tex}mips"), mips));
             files.push((
                 ortho_material(&root, i),
-                enc("MaterialData", ortho_material_data(&tex, photo_base))?,
+                enc(
+                    "MaterialData",
+                    match ground_base.filter(|_| on_ground.contains(&i)) {
+                        Some(g) => ground_photo_material_data(&tex, g),
+                        None => ortho_material_data(&tex, photo_base),
+                    },
+                )?,
             ));
         }
 

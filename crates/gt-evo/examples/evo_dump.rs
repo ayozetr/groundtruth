@@ -13,6 +13,12 @@ use std::path::Path;
 fn main() -> Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.as_slice() {
+        [program, file, path, message] if file == "--file" => {
+            // A loose file (as some tools leave them), decoded.
+            let schemas = Schemas::from_program(Path::new(program))?;
+            let bytes = std::fs::read(path)?;
+            println!("{}", serde_json::to_string_pretty(&schemas.to_json(message, &bytes)?)?);
+        }
         [_, raw, pkg, path] if raw == "--raw" => {
             // A file as stored, decrypted: to stdout.
             let mut r = Reader::open(Path::new(pkg))?;
@@ -76,7 +82,7 @@ fn main() -> Result<()> {
             println!("{}", serde_json::to_string_pretty(&schemas.to_json(message, &bytes)?)?);
         }
         _ => bail!(
-            "usage: evo_dump <program> <package> <path> <message> | <program> --list|--raw <package> <prefix|path>"
+            "usage: evo_dump <program> <package> <path> <message> | <program> --list|--raw <package> <prefix|path> | <program> --file <path> <message>"
         ),
     }
     Ok(())

@@ -60,10 +60,15 @@ impl Game {
 
     /// The game's material our photos stand on, as JSON (read from its own package, never shipped).
     pub fn photo_base(&self, schemas: &Schemas) -> Result<serde_json::Value> {
+        self.material(schemas, track::PHOTO_BASE)
+    }
+
+    /// One of the game's own materials, as JSON (read from its own package, never shipped).
+    pub fn material(&self, schemas: &Schemas, path: &str) -> Result<serde_json::Value> {
         let len = self
             .patch_state()
             .map_or(std::fs::metadata(self.content())?.len(), |s| s.original_len);
-        let bytes = Reader::open_at(&self.content(), len)?.read(track::PHOTO_BASE)?;
+        let bytes = Reader::open_at(&self.content(), len)?.read(path)?;
         schemas.to_json("MaterialData", &bytes)
     }
 

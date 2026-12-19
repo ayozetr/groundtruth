@@ -58,7 +58,11 @@ Under `content\tracks\<id>\`:
   square, north up; `k_multiplier` is the long side of the road's box in metres and the offsets
   centre the short side. Checked by laying Oulton Park Fosters' centreline over the game's own
   minimap.
-- **Photos** go in whole (all their mip levels, untiled), not streamed in tiles.
+- **Photos** go in whole (all their mip levels, untiled), not streamed in tiles. On the ground they
+  are the base colour of the game's own sand material, whose world-projected gravel layer lies
+  over them, modulated by them: the detail stays sharp up close and takes the photo's colours (a
+  photo alone, seen nearly edge-on from the driver's seat, looks smeared). Read from the user's
+  game at build time, never shipped.
 - **Buildings**: facades in three plain colours and grey roofs, each a small texture of our own
   on the same material as the photos.
 - **Cameras in the menus**: every event adds the game's own camera sequence around the car (as
