@@ -105,13 +105,25 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                 && let Some(folder) = &folder
             {
                 ui.horizontal(|ui| {
+                    // Picked in the system's dialog, it's checked and remembered as in the
+                    // settings; the install button then shows.
+                    if ui
+                        .add_enabled(
+                            app.typed.picking.is_none(),
+                            egui::Button::new(t("Elegir carpeta…", "Pick a folder…")),
+                        )
+                        .clicked()
+                    {
+                        crate::settings::apply(app, crate::settings::Which::Ac, crate::settings::Ask::Pick(None));
+                    }
                     ui.add(
                         egui::TextEdit::singleline(&mut app.ac_typed)
                             .hint_text(t("Carpeta de Assetto Corsa", "Assetto Corsa's folder"))
                             .desired_width(360.0),
                     );
-                    if theme::secondary(ui, t("Instalar ahí", "Install there")).clicked() {
-                        let ac = PathBuf::from(app.ac_typed.trim().trim_matches('"'));
+                    if theme::secondary(ui, t("Instalar ahí", "Install there")).clicked()
+                        && let Some(ac) = crate::settings::typed_path(&app.ac_typed)
+                    {
                         let (message, ok) = install(folder, Some(ac.clone()));
                         if ok {
                             app.remember_ac(ac);

@@ -415,6 +415,7 @@ impl eframe::App for App {
 impl App {
     /// One frame: answers from the threads, then the screen.
     pub fn draw(&mut self, ui: &mut egui::Ui) {
+        crate::settings::poll(self, ui.ctx());
         if let Some(n) = self.smoke.as_mut() {
             *n += 1;
             match *n {

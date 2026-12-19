@@ -27,10 +27,13 @@ The settings hold:
 
 - **Language**: automatic (the system's), Spanish or English; it changes at once.
 - **Games**: where Assetto Corsa and EVO are. Both are looked up in Steam's libraries; when one
-  isn't found (or is somewhere else), give its folder and it's checked (AC's must have
-  `content/tracks`, EVO's `content.kspkg`) and remembered. "Back to the default" forgets it.
+  isn't found (or is somewhere else), pick its folder in the system's dialog ("Pick a folder…") or
+  type or paste the path (the quotes Windows' "Copy as path" adds are fine); it's checked (AC's
+  must have `content/tracks`, EVO's `content.kspkg`) and remembered. "Back to the default" forgets
+  it. The result screen offers the same picker when AC isn't found.
 - **Folders**: where built tracks go and where downloads (map data, heights, photos) are kept,
-  each changeable; and where the stages and settings themselves live. "Open" shows any of them.
+  each changeable the same way; and where the stages and settings themselves live. "Open" shows
+  any of them in the file manager.
 - **About**: the version, the source code on GitHub, the author and Ko-fi.
 
 

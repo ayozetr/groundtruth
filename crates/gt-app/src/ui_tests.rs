@@ -121,7 +121,7 @@ fn the_settings_hold_the_links_the_language_and_the_folders() {
     // A folder that isn't Assetto Corsa's is refused, and nothing is saved.
     app(&mut h).typed.ac = dir.join("nowhere").display().to_string();
     h.run();
-    h.get_all_by_label("Use this folder").next().expect("AC's").click();
+    h.get_all_by_label("Use").next().expect("AC's").click();
     h.run();
     h.get_by_label_contains("doesn't look like Assetto Corsa's");
     assert_eq!(library::load_prefs().ac_folder, None);
@@ -129,7 +129,7 @@ fn the_settings_hold_the_links_the_language_and_the_folders() {
     let tracks = dir.join("elsewhere");
     app(&mut h).typed.tracks = tracks.display().to_string();
     h.run();
-    h.get_all_by_label("Use this folder").nth(2).expect("tracks'").click();
+    h.get_all_by_label("Use").nth(2).expect("tracks'").click();
     h.run();
     assert_eq!(library::tracks_dir(), tracks);
     h.get_by_label("Your stages").click();

@@ -84,7 +84,7 @@ pub fn steam_libraries() -> Vec<PathBuf> {
     let mut libraries = Vec::new();
     for root in steam_roots() {
         libraries.push(root.clone());
-        if let Ok(vdf) = std::fs::read_to_string(root.join("steamapps/libraryfolders.vdf")) {
+        if let Ok(vdf) = std::fs::read_to_string(root.join("steamapps").join("libraryfolders.vdf")) {
             libraries.extend(library_paths(&vdf));
         }
     }

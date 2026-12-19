@@ -193,12 +193,18 @@ pub fn install(kspkg: &Path, game: &Game) -> Result<PathBuf> {
     Ok(game.content())
 }
 
-/// Whether the game is running. On Windows the file check covers it (the game holds content.kspkg
-/// open); elsewhere it runs under Proton, whose processes carry the program's name.
+/// Whether the game is running: on Windows by the process list (`tasklist`, no console shown);
+/// elsewhere it runs under Proton, whose processes carry the program's name.
 pub fn running() -> bool {
     #[cfg(windows)]
     {
-        false
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        std::process::Command::new("tasklist")
+            .args(["/FI", "IMAGENAME eq AssettoCorsaEVO.exe", "/FO", "CSV", "/NH"])
+            .creation_flags(CREATE_NO_WINDOW)
+            .output()
+            .is_ok_and(|o| tasklist_has(&String::from_utf8_lossy(&o.stdout)))
     }
     #[cfg(not(windows))]
     {
@@ -210,6 +216,17 @@ pub fn running() -> bool {
             })
         })
     }
+}
+
+/// Whether `tasklist /FO CSV /NH` output lists the game (with no match it prints an "INFO:" line,
+/// translated, instead of rows).
+#[cfg_attr(not(windows), allow(dead_code))]
+fn tasklist_has(out: &str) -> bool {
+    out.lines().any(|l| {
+        l.trim_start()
+            .to_ascii_lowercase()
+            .starts_with("\"assettocorsaevo.exe\"")
+    })
 }
 
 /// Puts the game's own track tables plus every kept Groundtruth track, with all its files, into
@@ -298,6 +315,21 @@ pub fn unpatch(game: &Game) -> Result<bool> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_process_list_says_whether_the_game_runs() {
+        let running = "\"AssettoCorsaEVO.exe\",\"10236\",\"Console\",\"1\",\"5.212.344 K\"\r\n";
+        assert!(tasklist_has(running));
+        assert!(!tasklist_has(
+            "INFO: No tasks are running which match the specified criteria.\r\n"
+        ));
+        assert!(!tasklist_has(
+            "INFORMACIÓN: no hay tareas ejecutándose que coincidan con los criterios especificados.\r\n"
+        ));
+        assert!(!tasklist_has(
+            "\"steam.exe\",\"4410\",\"Console\",\"1\",\"80.000 K\"\r\n"
+        ));
+    }
 
     fn scratch(name: &str) -> PathBuf {
         let d = std::env::temp_dir().join(format!("gt-evo-game-{name}-{}", std::process::id()));
