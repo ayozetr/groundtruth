@@ -257,6 +257,9 @@ pub struct LayoutRegistration {
     pub stem: String,
     pub length_m: i32,
     pub grid: i32,
+    /// Places cars on the minimap (registrations from before it had one lack it).
+    #[serde(default)]
+    pub image: Option<crate::menu::LayoutImage>,
 }
 
 fn root(id: &str) -> String {
@@ -787,11 +790,37 @@ impl Package {
                 c["activeDistanceOverride"] = json!(100000.0);
                 actors.push(c);
             }
+            // The minimap, the menus' outline and the card, by the names the game looks for.
+            let xz: Vec<(f64, f64)> = edge(0.0).iter().map(|p| (p[0] as f64, p[2] as f64)).collect();
+            let at = |s: f64| stations.partition_point(|&x| x < s).min(xz.len() - 1);
+            let (start, finish) = (at(gt_track::layout::START_GATE_M), at(v.layout.finish_s()));
+            let half = v.profile.width.iter().cloned().fold(0.0, f64::max) / 2.0;
+            let image = crate::menu::LayoutImage::fit(&xz, half + 3.0);
+            let ui = crate::menu::ui_name(&t.meta.name, shown);
+            for (path, img) in [
+                (
+                    format!("uiresources\\images\\trackmaps\\{ui}.texture"),
+                    crate::menu::minimap(&xz, &image, start, finish),
+                ),
+                (
+                    format!("uiresources\\images\\tracks\\{ui}.texture"),
+                    crate::menu::card(&xz, start, finish),
+                ),
+            ] {
+                let (meta, mips) = crate::texture::bc1(&img);
+                files.push((path.clone(), enc("TextureMetadata", meta)?));
+                files.push((format!("{path}mips"), mips));
+            }
+            files.push((
+                format!("uiresources\\images\\trackmaps\\{ui}.svg"),
+                crate::menu::outline_svg(&xz, start).into_bytes(),
+            ));
             layouts.push(LayoutRegistration {
                 name: shown.into(),
                 stem,
                 length_m: v.layout.finish_s().round() as i32 - gt_track::layout::START_GATE_M as i32,
                 grid: v.layout.grid.len() as i32,
+                image: Some(image),
             });
         }
 
@@ -865,6 +894,15 @@ pub fn registry_rows(r: &Registration) -> (Value, Vec<Value>, Vec<Value>) {
             for f in flags {
                 row[f] = json!(true);
             }
+            // The game's base layouts leave it empty; every event that's played has one.
+            if j > 0
+                && let Some(li) = &l.image
+            {
+                row["layout_image"] = json!({
+                    "margin": li.margin, "min_x": li.min_x, "min_y": li.min_y,
+                    "k_multiplier": li.k_multiplier, "offset_x": li.offset_x, "offset_y": li.offset_y,
+                });
+            }
             containers.push(json!({ "track_containers_content": row }));
         }
         layouts.push(json!({ "track_layout_content": { "track_name": r.name, "layout_name": l.name } }));
@@ -935,6 +973,7 @@ mod tests {
                 stem: "forward".into(),
                 length_m: 6000,
                 grid: 5,
+                image: Some(crate::menu::LayoutImage::fit(&[(0.0, 0.0), (500.0, 900.0)], 5.0)),
             }],
         };
         let (track, containers, layouts) = registry_rows(&r);

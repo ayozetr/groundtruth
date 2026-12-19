@@ -3,6 +3,7 @@
 
 pub mod game;
 pub mod kspkg;
+pub mod menu;
 pub mod schema;
 pub mod texture;
 pub mod track;

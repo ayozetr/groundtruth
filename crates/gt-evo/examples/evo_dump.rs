@@ -13,6 +13,11 @@ use std::path::Path;
 fn main() -> Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.as_slice() {
+        [_, raw, pkg, path] if raw == "--raw" => {
+            // A file as stored, decrypted: to stdout.
+            let mut r = Reader::open(Path::new(pkg))?;
+            std::io::Write::write_all(&mut std::io::stdout(), &r.read(path)?)?;
+        }
         [_, list, pkg, prefix] if list == "--list" => {
             let r = Reader::open(Path::new(pkg))?;
             let want = gt_evo::kspkg::normalize(prefix).to_lowercase();
@@ -70,7 +75,9 @@ fn main() -> Result<()> {
             let bytes = r.read(path)?;
             println!("{}", serde_json::to_string_pretty(&schemas.to_json(message, &bytes)?)?);
         }
-        _ => bail!("usage: evo_dump <program> <package> <path> <message> | <program> --list <package> <prefix>"),
+        _ => bail!(
+            "usage: evo_dump <program> <package> <path> <message> | <program> --list|--raw <package> <prefix|path>"
+        ),
     }
     Ok(())
 }

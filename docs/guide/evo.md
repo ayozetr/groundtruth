@@ -49,6 +49,15 @@ Under `content\tracks\<id>\`:
 - **Props**: the game's metal guardrail and its posts, its stone wall (cut down to 1.2 m) and its
   Aleppo and stone pines are placed as instances where our props stand, grouped by 250 m square.
   Our own barrier meshes and tree trunks stay, unseen, for collision.
+- **Menus and minimap**: for each layout, a minimap texture (the road in white on a clear square),
+  the outline the track menus draw (an SVG) and a card picture, under
+  `uiresources\images\trackmaps` and `uiresources\images\tracks`, named `<track>-<layout>` from
+  the names shown (lower case, spaces as underscores) as the game's own are. Every event row
+  carries the `layout_image` numbers that place cars on the minimap: a point (x, z) lands at
+  `(x - min_x) * (2048 - 2 * margin) / k_multiplier + margin + offset_x` (z alike) on a 2048 px
+  square, north up; `k_multiplier` is the long side of the road's box in metres and the offsets
+  centre the short side. Checked by laying Oulton Park Fosters' centreline over the game's own
+  minimap.
 - **Signs**: stops and give-ways are the game's own signs, turned to face the way ours do;
   milestones are our meshes with the sign atlas as a texture.
 - **Arches**: the game's inflatable arch over each start and finish line, as at its rally events.
@@ -83,6 +92,7 @@ didn't make, and rebuilds the registry.
 ## Studying the game's files
 
 `cargo run --release -p gt-evo --example evo_dump -- <program> ...` prints any file of a package as
-JSON with the schemas of an installed program, lists a package, prints a message's schema, or lists
+JSON with the schemas of an installed program, lists a package, writes a file out as stored
+(`--raw`), prints a message's schema, or lists
 which materials a track's meshes use. It is how the game's own tracks were studied; what it prints
 is the game's and stays on your machine.
