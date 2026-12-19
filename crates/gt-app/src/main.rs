@@ -12,6 +12,7 @@ mod home;
 mod installed;
 mod jobs;
 mod library;
+mod preview3d;
 mod result;
 mod search;
 mod settings;

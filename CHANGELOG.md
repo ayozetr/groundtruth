@@ -58,6 +58,10 @@ The work towards 0.1.
 
 ### App
 
+- The app shows a built track in 3D on its card: the ground in its aerial photo, the road,
+  buildings, bridges and trees, turned and zoomed with the pointer. The command line writes the
+  same model with `--preview`.
+
 - A desktop app in English and Spanish: your stages as map sheets; marking a route on the IGN map
   (Spain) or OpenTopoMap, with place search, vias, dragging and undo; the roadbook with its height
   profile, exportable as text; the legend of what the track has; building with progress and cancel;

@@ -7,16 +7,34 @@ use crate::{draw, theme};
 use egui::{Color32, Stroke};
 use std::path::{Path, PathBuf};
 
+/// Where the build wrote the light model of the track in `folder`.
+fn preview_file(folder: &Path) -> Option<PathBuf> {
+    let id = folder.file_name()?.to_str()?;
+    Some(gt_build::preview_path(folder.parent()?, id))
+}
+
 pub fn show(app: &mut App, ui: &mut egui::Ui) {
-    // The map takes a third of the window, within reason.
-    let map_w = (ui.available_width() * 0.32).clamp(300.0, 640.0);
+    // The track in 3D when the build left a model of it, else the route's outline.
+    let file = app.stage.built.as_ref().and_then(|b| preview_file(&b.folder));
+    match &file {
+        Some(f) if !app.preview.as_ref().is_some_and(|p| p.is(f)) => {
+            app.preview = crate::preview3d::State::load(f);
+        }
+        None => app.preview = None,
+        _ => {}
+    }
+    // The picture takes a third of the window (nearly half for the 3D view), within reason.
+    let share = if app.preview.is_some() { 0.48 } else { 0.32 };
+    let map_w = (ui.available_width() * share).clamp(300.0, 900.0);
     egui::Panel::left("card-map")
         .exact_size(map_w)
         .resizable(false)
         .frame(egui::Frame::new().fill(theme::INK))
         .show(ui, |ui| {
             let rect = ui.available_rect_before_wrap();
-            if let Some(s) = &app.stage.summary {
+            if let Some(p) = &mut app.preview {
+                crate::preview3d::show(ui, rect, p);
+            } else if let Some(s) = &app.stage.summary {
                 let pts = draw::fit_route(&s.route, rect, 44.0);
                 ui.painter().add(egui::Shape::line(pts, Stroke::new(4.0, theme::BOX)));
             }

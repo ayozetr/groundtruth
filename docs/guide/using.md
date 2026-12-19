@@ -71,8 +71,10 @@ The settings hold:
    the roads at the junctions, the aerial photo (Spain), how far the ground reaches, and, when Assetto Corsa EVO is installed,
    an EVO package as well. Hairpins tighter than 15 m are pointed out.
 5. **Build it.** Each step shows as it runs, with its progress; "Cancel" stops it at the next step.
-6. **Install it.** The result screen shows the track's length, heights, layouts, grid and size,
-   with "Install in Assetto Corsa", "Install in EVO" (when built for EVO) and "Open the folder".
+6. **Install it.** The result screen shows the track in 3D beside its length, heights, layouts,
+   grid and size: drag to turn it, the wheel to come closer, the right button (or shift and drag)
+   to move across it, a double click to go back to the first view. Below are "Install in Assetto
+   Corsa", "Install in EVO" (when built for EVO) and "Open the folder".
    If Assetto Corsa isn't found in Steam's libraries, type its folder once; it is remembered.
 
 Where the app keeps things:
@@ -109,6 +111,7 @@ groundtruth inspect tracks/gt_carretera_de_la_esperanza/gt_carretera_de_la_esper
 | `--layouts` | `forward` | `forward`, `reverse` or `both` |
 | `--format` | `ac` | Any of `ac`, `gltf` (neutral `.glb` + `.track.json`), `evo` |
 | `--install` | | Copy into AC (`ac`) and/or EVO's mods (`evo`) |
+| `--preview` | | Also write `<id>.preview`, the light 3D model the app shows |
 | `--ai-line` | `racing` | `racing` (minimum curvature) or `centre` |
 | `--reach` | 250 | Metres of ground either side |
 | `--elevation` | `auto` | `auto` (MDT05 in Spain, Copernicus elsewhere), `copernicus`, `mdt05` |

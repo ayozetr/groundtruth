@@ -107,6 +107,13 @@ pub struct Options {
     pub cancel: Option<Arc<AtomicBool>>,
     /// With the EVO format: also copy the package into EVO's mods folder and list it in the menus.
     pub install_evo: bool,
+    /// Also write a light model for a quick look, `<id>.preview` in `out` ([`preview_path`]).
+    pub preview: bool,
+}
+
+/// Where a build with `preview` set writes the track's light model.
+pub fn preview_path(out: &std::path::Path, id: &str) -> PathBuf {
+    out.join(format!("{id}.preview"))
 }
 
 /// The error a cancelled build stops with.
@@ -1316,6 +1323,20 @@ pub fn build(o: &Options, plan: Plan, progress: &mut dyn FnMut(Event)) -> Result
     for (v, c) in track.variants.iter_mut().zip(cams) {
         say!(Cameras, "{} TV cameras ({})", c.len(), v.name);
         v.cameras = c;
+    }
+
+    if o.preview {
+        let trees: Vec<[f32; 4]> = track
+            .props
+            .iter()
+            .filter(|q| q.kind == gt_mesh::props::PropKind::Tree)
+            .map(|q| [q.pos[0], q.pos[1], q.pos[2], q.length])
+            .collect();
+        let pv = gt_mesh::preview::Preview::build(&track.meshes, &track.images, &trees);
+        std::fs::create_dir_all(&o.out)?;
+        let path = preview_path(&o.out, &id);
+        std::fs::write(&path, pv.encode()).with_context(|| format!("writing {}", path.display()))?;
+        say!(Geometry, "preview: {} triangles", pv.triangles.len());
     }
 
     let mut ac_dir = None;

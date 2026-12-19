@@ -74,6 +74,8 @@ pub struct App {
     pub typed: crate::settings::Typed,
     /// The installed tracks' page.
     pub installed: crate::installed::State,
+    /// The finished track's 3D preview, once read.
+    pub preview: Option<crate::preview3d::State>,
     /// The pace note picked in the roadbook.
     pub note: Option<usize>,
     /// The waypoint under the pointer, and the one being dragged.
@@ -157,6 +159,7 @@ impl App {
             home_tab: HomeTab::Stages,
             typed: Default::default(),
             installed: Default::default(),
+            preview: None,
             note: None,
             hover_point: None,
             dragging: None,

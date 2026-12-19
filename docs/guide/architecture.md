@@ -16,7 +16,7 @@ gt-geo ──► gt-mesh ──► gt-track ──┬──► gt-ac   (Assetto 
 | Crate | Job |
 |---|---|
 | `gt-geo` | The local frame; HTTP with an on-disk cache; Overpass (roads, buildings, barriers); routing; elevation (Copernicus GeoTIFF via range reads, IGN MDT05); PNOA photos; Catastro; ESA WorldCover; Nominatim place search |
-| `gt-mesh` | The road profile, road and verges, terrain, trees, buildings, barriers, props; images. Game-neutral: east-north-up metres, counter-clockwise triangles, meshes tagged with what they are (`Kind`) |
+| `gt-mesh` | The road profile, road and verges, terrain, trees, buildings, barriers, props, the app's light preview model; images. Game-neutral: east-north-up metres, counter-clockwise triangles, meshes tagged with what they are (`Kind`) |
 | `gt-track` | The neutral `Track`: meta, meshes, images, props and one `Variant` per direction (profile, layout, AI line, cameras); pace notes; sprites; glTF and JSON export |
 | `gt-ac` | Assetto Corsa: KN5, DDS, textures, `fast_lane.ai`, ini and UI files, validation, Steam lookup and install |
 | `gt-evo` | Assetto Corsa EVO: `.kspkg` packages, schemas read from the installed game, track files, textures, registry, install |

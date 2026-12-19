@@ -69,6 +69,7 @@ pub fn options(stage: &Stage, settings: &Settings) -> Options {
         racing_line: settings.racing_line,
         cancel: None,
         install_evo: false,
+        preview: true,
     }
 }
 

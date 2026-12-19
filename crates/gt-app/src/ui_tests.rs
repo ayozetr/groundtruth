@@ -282,6 +282,66 @@ fn the_result_offers_each_install_and_says_when_ac_is_missing() {
 }
 
 #[test]
+fn a_built_track_shows_in_3d_and_turns_with_the_pointer() {
+    let (_turn, dir) = fresh_data();
+    let tracks = dir.join("tracks");
+    let folder = tracks.join("gt_test_stage");
+    std::fs::create_dir_all(&folder).unwrap();
+    // A small model: a ground square and a road across it.
+    let mut ground = gt_mesh::Mesh::new("terrain_000", gt_mesh::Kind::Terrain);
+    for y in 0..=10 {
+        for x in 0..=10 {
+            ground.push_vertex([x as f32 * 10.0, y as f32 * 10.0, (x * y) as f32 * 0.2], [0.0; 2]);
+        }
+    }
+    for y in 0..10u32 {
+        for x in 0..10u32 {
+            let a = y * 11 + x;
+            ground.push_quad(a, a + 1, a + 12, a + 11);
+        }
+    }
+    ground.compute_normals();
+    let model = gt_mesh::preview::Preview::build(&[ground], &[], &[[50.0, 50.0, 25.0, 12.0]]);
+    std::fs::write(gt_build::preview_path(&tracks, "gt_test_stage"), model.encode()).unwrap();
+    let mut h = harness(offline());
+    h.run();
+    {
+        let a = app(&mut h);
+        a.stage = saved_stage();
+        a.stage.built = Some(Built {
+            folder,
+            kn5_mb: 3.0,
+            grid: 5,
+        });
+        a.screen = Screen::Result;
+    }
+    h.run();
+    let before = app(&mut h).preview.as_ref().expect("loaded").camera.yaw;
+    // A drag across the picture turns it.
+    let (from, to) = (pos2(200.0, 400.0), pos2(320.0, 400.0));
+    h.event(Event::PointerMoved(from));
+    h.event(Event::PointerButton {
+        pos: from,
+        button: PointerButton::Primary,
+        pressed: true,
+        modifiers: Modifiers::NONE,
+    });
+    for k in 1..=6 {
+        h.event(Event::PointerMoved(from + (to - from) * (k as f32 / 6.0)));
+        h.step();
+    }
+    h.event(Event::PointerButton {
+        pos: to,
+        button: PointerButton::Primary,
+        pressed: false,
+        modifiers: Modifiers::NONE,
+    });
+    h.run();
+    let after = app(&mut h).preview.as_ref().expect("still there").camera.yaw;
+    assert!((after - before).abs() > 0.3, "{before} -> {after}");
+}
+
+#[test]
 fn cancelling_a_build_goes_back_to_the_route() {
     let (_turn, _) = fresh_data();
     let mut h = harness(offline());

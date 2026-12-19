@@ -49,6 +49,9 @@ enum Command {
         /// folder and its menus (evo).
         #[arg(long)]
         install: bool,
+        /// Also write a light 3D model of the track, `<id>.preview` in --out, as the app shows it.
+        #[arg(long)]
+        preview: bool,
         /// Assetto Corsa's install folder, if it isn't found automatically.
         #[arg(long)]
         ac_dir: Option<PathBuf>,
@@ -170,6 +173,7 @@ fn main() -> Result<()> {
             reach,
             out,
             install,
+            preview,
             ac_dir: ac,
             cache,
             format,
@@ -220,6 +224,7 @@ fn main() -> Result<()> {
                     racing_line: ai_line == AiLine::Racing,
                     cancel: None,
                     install_evo: install && format.contains(&gt_build::Format::Evo),
+                    preview,
                 },
                 &mut print_event,
             )?;
