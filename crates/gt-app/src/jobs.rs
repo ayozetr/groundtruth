@@ -40,7 +40,7 @@ pub fn options(stage: &Stage, settings: &Settings) -> Options {
         city: stage.city.clone(),
         reach: settings.reach,
         out: crate::library::tracks_dir(),
-        cache: gt_geo::http::Client::default_cache_dir(),
+        cache: crate::library::cache_dir(),
         formats: if settings.evo {
             vec![gt_build::Format::Ac, gt_build::Format::Evo]
         } else {

@@ -19,12 +19,25 @@ first time and then kept in a cache.
 
 ## The app
 
-The app follows the system's language: Spanish for any Spanish locale, English otherwise.
+The app follows the system's language (Spanish for any Spanish locale, English otherwise) unless
+another is picked in its settings.
+
+A rail on the left moves between **Your stages** and **Settings**, with the version at its foot.
+The settings hold:
+
+- **Language**: automatic (the system's), Spanish or English; it changes at once.
+- **Games**: where Assetto Corsa and EVO are. Both are looked up in Steam's libraries; when one
+  isn't found (or is somewhere else), give its folder and it's checked (AC's must have
+  `content/tracks`, EVO's `content.kspkg`) and remembered. "Back to the default" forgets it.
+- **Folders**: where built tracks go and where downloads (map data, heights, photos) are kept,
+  each changeable; and where the stages and settings themselves live. "Open" shows any of them.
+- **About**: the version, the source code on GitHub, the author and Ko-fi.
+
 
 1. **Your stages.** The home screen shows each stage as a small map sheet: its route, length and
    height profile, and whether it has been built. Click a sheet to open it; right-click it to
    copy a code to share it or to delete it (after a confirmation). The blank sheet starts a new
-   one. At the bottom are the version, the source code, the author and Ko-fi.
+   one.
 
    **Sharing a stage.** "Copy a code to share" puts one line of text on the clipboard,
    `groundtruth:1:…`: the stage's name, place, points and options, a few hundred characters,

@@ -112,6 +112,13 @@ impl Stage {
 pub struct Prefs {
     /// Assetto Corsa's folder, when it isn't in a Steam library and was typed in.
     pub ac_folder: Option<PathBuf>,
+    /// EVO's folder, when Steam's libraries don't have it.
+    pub evo_folder: Option<PathBuf>,
+    /// The app's language; none follows the system.
+    pub language: Option<crate::text::Lang>,
+    /// Where built tracks go, and where downloads are kept, when not the default folders.
+    pub tracks_folder: Option<PathBuf>,
+    pub cache_folder: Option<PathBuf>,
 }
 
 pub fn load_prefs() -> Prefs {
@@ -196,6 +203,14 @@ pub fn data_dir() -> PathBuf {
 
 /// Built tracks: big, so on Windows in the local profile, not the roaming one with the stages.
 pub fn tracks_dir() -> PathBuf {
+    if let Some(d) = load_prefs().tracks_folder {
+        return d;
+    }
+    default_tracks_dir()
+}
+
+/// Where built tracks go unless the settings say otherwise.
+pub fn default_tracks_dir() -> PathBuf {
     #[cfg(test)]
     if TEST_DATA_DIR.get().is_some() {
         return data_dir().join("tracks");
@@ -207,6 +222,13 @@ pub fn tracks_dir() -> PathBuf {
         return PathBuf::from(local).join("groundtruth").join("tracks");
     }
     data_dir().join("tracks")
+}
+
+/// Where downloads (map data, elevation, photos) are kept.
+pub fn cache_dir() -> PathBuf {
+    load_prefs()
+        .cache_folder
+        .unwrap_or_else(gt_geo::http::Client::default_cache_dir)
 }
 
 fn stages_dir() -> PathBuf {

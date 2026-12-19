@@ -13,6 +13,7 @@ mod jobs;
 mod library;
 mod result;
 mod search;
+mod settings;
 mod share;
 mod text;
 mod theme;
@@ -20,7 +21,7 @@ mod theme;
 mod ui_tests;
 
 fn main() -> eframe::Result {
-    text::init();
+    text::init(library::load_prefs().language);
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title("Groundtruth")

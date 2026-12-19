@@ -46,10 +46,19 @@ impl Game {
                 .find(|p| p.is_dir())
         };
         let dir = common("Assetto Corsa EVO").filter(|d| d.join("content.kspkg").is_file())?;
-        let schemas = common("Assetto Corsa EVO SDK")
+        let sdk = common("Assetto Corsa EVO SDK")
             .map(|d| d.join("AssettoCorsaEVOEditor.exe"))
-            .filter(|p| p.is_file())
-            .unwrap_or_else(|| dir.join("AssettoCorsaEVO.exe"));
+            .filter(|p| p.is_file());
+        Self::with(dir, sdk)
+    }
+
+    /// The game in `dir` (a folder with `content.kspkg`), when Steam's libraries don't list it.
+    pub fn at(dir: &Path) -> Option<Self> {
+        Self::with(dir.to_path_buf(), None).filter(|g| g.content().is_file())
+    }
+
+    fn with(dir: PathBuf, sdk: Option<PathBuf>) -> Option<Self> {
+        let schemas = sdk.unwrap_or_else(|| dir.join("AssettoCorsaEVO.exe"));
         let mods = mods_dir(&dir)?;
         Some(Self { dir, schemas, mods })
     }

@@ -1,17 +1,19 @@
-//! What the app says, in English and Spanish: the system's language picks one (Spanish for any
-//! `es` locale, English otherwise). Every text is written in both, side by side, through [`t`].
+//! What the app says, in English and Spanish: the one picked in the settings, else the system's
+//! (Spanish for any `es` locale, English otherwise). Every text is written in both, side by side,
+//! through [`t`].
 
 use gt_build::{Event, Stage};
 use gt_track::pacenotes::{Note, Side};
-use std::sync::OnceLock;
+use std::sync::atomic::{AtomicU8, Ordering};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Lang {
     En,
     Es,
 }
 
-static LANG: OnceLock<Lang> = OnceLock::new();
+/// 0: English (also before any is picked, as in tests), 1: Spanish.
+static LANG: AtomicU8 = AtomicU8::new(0);
 
 /// The language for a locale tag such as `es-ES`, `es_ES.UTF-8` or `en-GB`.
 pub fn lang_for(locale: &str) -> Lang {
@@ -23,14 +25,28 @@ pub fn lang_for(locale: &str) -> Lang {
     }
 }
 
-/// Picks the language from the system, once, before the first text is shown.
-pub fn init() {
-    let lang = sys_locale::get_locale().map(|l| lang_for(&l)).unwrap_or(Lang::En);
-    let _ = LANG.set(lang);
+/// The system's language.
+pub fn system_lang() -> Lang {
+    sys_locale::get_locale().map(|l| lang_for(&l)).unwrap_or(Lang::En)
+}
+
+/// Picks the language before the first text is shown: `chosen` in the settings, else the
+/// system's.
+pub fn init(chosen: Option<Lang>) {
+    set_lang(chosen.unwrap_or_else(system_lang));
+}
+
+/// Switches the language; the next frame is drawn in it.
+pub fn set_lang(lang: Lang) {
+    LANG.store(matches!(lang, Lang::Es) as u8, Ordering::Relaxed);
 }
 
 pub fn lang() -> Lang {
-    *LANG.get().unwrap_or(&Lang::En)
+    if LANG.load(Ordering::Relaxed) == 1 {
+        Lang::Es
+    } else {
+        Lang::En
+    }
 }
 
 /// The Spanish or the English text, by the system's language.

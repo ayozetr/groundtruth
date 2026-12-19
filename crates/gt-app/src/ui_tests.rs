@@ -93,17 +93,48 @@ fn saved_stage() -> Stage {
 }
 
 #[test]
-fn opens_on_your_stages_with_the_version_and_links() {
+fn opens_on_your_stages_with_the_version() {
     let (_turn, _) = fresh_data();
     let mut h = harness(offline());
     h.run();
     assert_eq!(app(&mut h).screen, Screen::Home);
-    h.get_by_label("Your stages");
     h.get_by_label("Mark a new stage");
     h.get_by_label_contains(&format!("Groundtruth {}", env!("CARGO_PKG_VERSION")));
-    for link in ["Source", "ayozetr", "Buy me a coffee on Ko-fi"] {
+}
+
+#[test]
+fn the_settings_hold_the_links_the_language_and_the_folders() {
+    let (_turn, dir) = fresh_data();
+    let mut h = harness(offline());
+    h.run();
+    h.get_by_label("Settings").click();
+    h.run();
+    for link in ["Source code on GitHub", "ayozetr", "Support the project on Ko-fi"] {
         h.get_by_label(link);
     }
+    // No games on this machine: both say so.
+    assert_eq!(h.get_all_by_label("Not found").count(), 2);
+    // Picking a language is remembered (English: the tests' texts stay as they are).
+    h.get_by_label("English").click();
+    h.run();
+    assert_eq!(library::load_prefs().language, Some(crate::text::Lang::En));
+    // A folder that isn't Assetto Corsa's is refused, and nothing is saved.
+    app(&mut h).typed.ac = dir.join("nowhere").display().to_string();
+    h.run();
+    h.get_all_by_label("Use this folder").next().expect("AC's").click();
+    h.run();
+    h.get_by_label_contains("doesn't look like Assetto Corsa's");
+    assert_eq!(library::load_prefs().ac_folder, None);
+    // A new folder for built tracks is used from then on.
+    let tracks = dir.join("elsewhere");
+    app(&mut h).typed.tracks = tracks.display().to_string();
+    h.run();
+    h.get_all_by_label("Use this folder").nth(2).expect("tracks'").click();
+    h.run();
+    assert_eq!(library::tracks_dir(), tracks);
+    h.get_by_label("Your stages").click();
+    h.run();
+    h.get_by_label("Mark a new stage");
 }
 
 #[test]
@@ -150,8 +181,8 @@ fn a_saved_stage_is_listed_opened_and_deleted() {
     let mut h = harness(offline());
     h.run();
     assert_eq!(app(&mut h).library.len(), 1);
-    // Its sheet is the first card; a click opens it.
-    let card = pos2(175.0, 150.0);
+    // Its sheet is the first card, right of the side rail; a click opens it.
+    let card = pos2(385.0, 150.0);
     click_at(&mut h, card, PointerButton::Primary);
     assert_eq!(app(&mut h).screen, Screen::Editor);
     assert_eq!(app(&mut h).stage.id, "gt_test_stage");
@@ -335,7 +366,7 @@ fn a_stage_code_is_copied_and_opens_as_a_new_stage() {
     let mut h = harness(offline());
     h.run();
     // Right-click the stage, copy its code.
-    click_at(&mut h, pos2(175.0, 150.0), PointerButton::Secondary);
+    click_at(&mut h, pos2(385.0, 150.0), PointerButton::Secondary);
     h.get_by_label("Copy a code to share").click();
     h.run();
     assert!(app(&mut h).copied_at.is_some());

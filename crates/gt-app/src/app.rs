@@ -22,6 +22,13 @@ pub enum Screen {
     Result,
 }
 
+/// What the home screen shows, picked in its side rail.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HomeTab {
+    Stages,
+    Settings,
+}
+
 /// What the editor's side panel shows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SideTab {
@@ -60,6 +67,10 @@ pub struct App {
     pub planning: bool,
     pub plan_error: Option<String>,
     pub tab: SideTab,
+    pub home_tab: HomeTab,
+    /// The settings' folder fields as typed (AC, EVO, tracks, downloads), and what the last
+    /// change said.
+    pub typed: crate::settings::Typed,
     /// The pace note picked in the roadbook.
     pub note: Option<usize>,
     /// The waypoint under the pointer, and the one being dragged.
@@ -124,6 +135,13 @@ impl App {
         };
         let prefs = library::load_prefs();
         let ac = env.ac.or_else(|| prefs.ac_folder.clone());
+        let evo = env.evo.or_else(|| {
+            prefs
+                .evo_folder
+                .as_deref()
+                .and_then(gt_evo::game::Game::at)
+                .map(Arc::new)
+        });
         App {
             screen: Screen::Home,
             library: library::load_all(),
@@ -133,6 +151,8 @@ impl App {
             planning: false,
             plan_error: None,
             tab: SideTab::Points,
+            home_tab: HomeTab::Stages,
+            typed: Default::default(),
             note: None,
             hover_point: None,
             dragging: None,
@@ -152,7 +172,7 @@ impl App {
             install_message: None,
             ac,
             ac_typed: String::new(),
-            evo: env.evo,
+            evo,
             plans: env.plan,
             prefs,
             confirm_delete: None,

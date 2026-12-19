@@ -1,6 +1,7 @@
-//! Home: your stages as small map sheets, newest first, and a blank sheet to start another.
+//! Home: a side rail to move between your stages and the settings; your stages as small map
+//! sheets, newest first, and a blank sheet to start another.
 
-use crate::app::App;
+use crate::app::{App, HomeTab};
 use crate::library::Stage;
 use crate::text::{km, num, t};
 use crate::{draw, theme};
@@ -9,21 +10,13 @@ use egui::{Align2, FontId, Rect, Sense, Shape, Stroke, UiBuilder, pos2, vec2};
 const CARD_H: f32 = 250.0;
 const GAP: f32 = 18.0;
 
-/// The project's page, its author and where to support it.
-const REPO: &str = "https://github.com/ayozetr/groundtruth";
-const AUTHOR: &str = "https://github.com/ayozetr";
-const KOFI: &str = "https://ko-fi.com/ayozetr";
-
 pub fn show(app: &mut App, ui: &mut egui::Ui) {
+    rail(app, ui);
+    if app.home_tab == HomeTab::Settings {
+        crate::settings::show(app, ui);
+        return;
+    }
     let mut open: Option<Stage> = None;
-    egui::Panel::bottom("about")
-        .frame(
-            egui::Frame::new()
-                .fill(theme::SHEET)
-                .inner_margin(egui::Margin::symmetric(32, 10)),
-        )
-        .show_separator_line(false)
-        .show(ui, about);
     egui::CentralPanel::default()
         .frame(
             egui::Frame::new()
@@ -304,12 +297,54 @@ fn confirm_delete(app: &mut App, ctx: &egui::Context) {
     }
 }
 
-/// One quiet line: the version, then the code, its author and Ko-fi as links.
-fn about(ui: &mut egui::Ui) {
-    ui.horizontal(|ui| {
-        ui.label(theme::muted(format!("Groundtruth {}", env!("CARGO_PKG_VERSION"))));
-        ui.hyperlink_to(t("Código", "Source"), REPO);
-        ui.hyperlink_to("ayozetr", AUTHOR);
-        ui.hyperlink_to(t("Invítame a un café en Ko-fi", "Buy me a coffee on Ko-fi"), KOFI);
-    });
+/// The side rail: the app's name, its two pages, and the version at the foot.
+fn rail(app: &mut App, ui: &mut egui::Ui) {
+    egui::Panel::left("rail")
+        .exact_size(210.0)
+        .resizable(false)
+        .frame(
+            egui::Frame::new()
+                .fill(theme::BOX)
+                .inner_margin(egui::Margin::symmetric(18, 22))
+                .stroke(Stroke::new(theme::BORDER, theme::INK)),
+        )
+        .show(ui, |ui| {
+            ui.label(theme::heading("Groundtruth", 24.0));
+            ui.add_space(18.0);
+            for (tab, es, en) in [
+                (HomeTab::Stages, "Tus tramos", "Your stages"),
+                (HomeTab::Settings, "Ajustes", "Settings"),
+            ] {
+                let on = app.home_tab == tab;
+                let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), 36.0), Sense::click());
+                let p = ui.painter();
+                if on {
+                    p.rect_filled(rect, 0.0, theme::HERE);
+                    // A road-red edge marks the page you're on.
+                    p.rect_filled(
+                        Rect::from_min_size(rect.min, vec2(4.0, rect.height())),
+                        0.0,
+                        theme::ROAD,
+                    );
+                } else if response.hovered() {
+                    p.rect_filled(rect, 0.0, theme::SHEET);
+                }
+                p.text(
+                    pos2(rect.left() + 14.0, rect.center().y),
+                    Align2::LEFT_CENTER,
+                    t(es, en),
+                    FontId::new(17.0, theme::bold()),
+                    theme::INK,
+                );
+                let label = t(es, en);
+                response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, on, label));
+                if response.clicked() {
+                    app.home_tab = tab;
+                }
+                ui.add_space(4.0);
+            }
+            ui.with_layout(egui::Layout::bottom_up(egui::Align::Min), |ui| {
+                ui.label(theme::muted(format!("Groundtruth {}", env!("CARGO_PKG_VERSION"))));
+            });
+        });
 }
