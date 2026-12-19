@@ -29,9 +29,14 @@
 
 ## Installing in EVO
 
+- **"Assetto Corsa EVO is running: close it first."** The install changes `content.kspkg`, which
+  the game has open; nothing is touched until it's closed.
 - **"… is in use: close Assetto Corsa EVO first."** EVO keeps its packages open while it runs.
-- **"Assetto Corsa EVO wasn't found."** EVO must be installed through Steam. The SDK (Steam →
-  Library → Tools) is preferred for the schemas; without it the game's own program is used.
+- **"Assetto Corsa EVO wasn't found."** EVO is looked up in Steam's libraries; if it's elsewhere,
+  pick its folder in the app's Settings. The SDK (Steam → Library → Tools) is preferred for the
+  schemas; without it the game's own program is used.
+- **The ground looks soft up close.** The aerial photos are 25 to 50 cm a pixel; the game's own
+  detail lies over them, but a photo seen nearly edge-on from the seat stays soft.
 - **The track isn't in the menus.** Check that `Saved Games\ACE\groundtruth` holds `<id>.kspkg`
   and `<id>.groundtruth.json`. If Steam verified the game's files or the game updated since,
   `content.kspkg` is back to the original: install again. Another tool that also edits the game's
@@ -41,6 +46,7 @@
 
 ## The app
 
-- **It opens in English, or in Spanish.** It follows the system's language.
+- **It opens in English, or in Spanish.** It follows the system's language unless another is
+  picked in Settings → Language.
 - **Stages are gone after moving to another PC.** They live in the data folder (see
   [Using it](using.md)); copy `stages/` across.

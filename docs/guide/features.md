@@ -45,7 +45,8 @@ Everything a Groundtruth track carries today, wherever the data allows. How each
 
 - One direction or both, each a layout of its own with its grid, gates, AI line and cameras, and a
   roadbook of graded bends (in the app).
-- In EVO, each direction as an A-to-B event, a time attack and a hot lap, with the game's own
-  guardrails, stone walls, pines and start and finish arches.
+- In EVO, each direction as an A-to-B event, a time attack, a hot lap, a race and a hot stint,
+  with the game's own guardrails, stone walls, pines and start and finish arches, and the game's
+  own ground detail over the aerial photos.
 
 Not yet: direction signs. See the [roadmap](../../ROADMAP.md).

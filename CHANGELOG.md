@@ -24,8 +24,6 @@ The work towards 0.1.
 - Road signs from OSM: stops and give-ways on the side roads, milestones beside the stage.
 - EVO: a minimap, a menu outline and a card picture for every layout.
 - Bend warnings before hairpins and very tight bends, each way the stage is driven.
-- App settings in a side rail: the language, the games' folders when Steam doesn't list them,
-  where tracks and downloads go, and the project's links.
 - Stage codes: copy a stage as one line of text and paste it into another copy of the app.
 - France: 5 m terrain (IGN RGE ALTI) and aerial photos (BD ORTHO); Portugal: aerial photos (DGT).
 - One direction or both; grid, timing gates, hot-lap start, end walls.
@@ -36,9 +34,15 @@ The work towards 0.1.
 
 - **Assetto Corsa**: a track folder with KN5, DDS textures, `fast_lane.ai`, ini and UI files,
   checked after writing, and installed into the game.
-- **Assetto Corsa EVO** (experimental): a mod package checked against the game's own schemas, with
+- **Assetto Corsa EVO** (experimental): a package checked against the game's own schemas, with
   the game's own materials, guardrails, stone walls, pines and start arches, aerial photos,
-  A-to-B, time-attack and hot-lap events, installed into the mods folder and listed in the menus.
+  A-to-B, time-attack, hot-lap, race and hot-stint events. The game reads tracks only from its own
+  `content.kspkg`, so installing adds the track and its menu tables at the end of that file (the
+  original bytes untouched; removing them cuts it back), and refuses while the game is running.
+  Driven in the game: listed in the menus, loads, starts on the grid, minimap and menu camera.
+- EVO looks: the ground photos under the game's own sand detail, which takes their colours;
+  banks too steep for a photo in the same sand projected from the world, tinted with the photo;
+  photos loaded whole; buildings in their three facade colours.
 - A neutral glTF and JSON of every track.
 
 ### App
@@ -47,12 +51,15 @@ The work towards 0.1.
   (Spain) or OpenTopoMap, with place search, vias, dragging and undo; the roadbook with its height
   profile, exportable as text; the legend of what the track has; building with progress and cancel;
   installing in AC or EVO.
-- The version and links to the code, the author and Ko-fi on the home screen.
+- A side rail between your stages and the settings: language (the system's, Spanish or English),
+  the games' folders when Steam doesn't list them and where tracks and downloads go, each picked
+  in the system's folder dialog or typed; the version, the source, the author and Ko-fi.
 - Screens that stay whole from the smallest window (960 × 640) up.
 
 ### Platforms and quality
 
-- Linux and Windows: Steam found in every library (on Windows through the registry too), EVO's mods
+- Linux and Windows: the code checked for both on every change; EVO's running game detected on
+  each (`/proc` under Proton, `tasklist` on Windows); Steam found in every library (on Windows through the registry too), EVO's mods
   in the real Saved Games folder, installs that leave the old track as it was if the game holds it.
 - Ready-made builds for both from the Release workflow.
 - Tests for every crate; the app tested headless as a user would and at four window sizes; CI on
