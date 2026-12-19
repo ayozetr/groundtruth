@@ -51,8 +51,12 @@ Under `content\tracks\<id>\`:
   of 512 × 256 texels, row by row), with a material standing on a plain textured one of the game's,
   our image as its colour and its other maps off.
 - **Props**: the game's metal guardrail and its posts, its stone wall (cut down to 1.2 m) and its
-  Aleppo and stone pines are placed as instances where our props stand, grouped by 250 m square.
-  Our own barrier meshes and tree trunks stay, unseen, for collision.
+  trees are placed as instances where our props stand, grouped by 250 m square. The trees follow
+  the region and the height above the sea (`gt_mesh::flora`): in the Canaries, palms by the coast
+  thinning out by 600 m and pines above; in Mediterranean Iberia, southern France and Corsica,
+  Aleppo and stone pines with a few cypresses, pines only above 1300 m; elsewhere broadleaf trees
+  (beech, plane, birch, poplar, maple), giving way to spruce between 1000 and 1600 m. Our own
+  barrier meshes and tree trunks stay, unseen, for collision.
 - **Menus and minimap**: for each layout, a minimap texture (the road in white on a clear square),
   the outline the track menus draw (an SVG) and a card picture, under
   `uiresources\images\trackmaps` and `uiresources\images\tracks`, named `<track>-<layout>` from

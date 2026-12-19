@@ -91,7 +91,7 @@ fn look(m: &Mesh) -> Option<(&'static (&'static str, &'static str), Option<&'sta
         // sign atlas.
         Kind::Sign if m.style == 0 => return None,
         Kind::Sign => (&SAND, None, true),
-        // Our tree sprites need a texture of their own: the game's pines stand in (props).
+        // Our tree sprites need a texture of their own: the game's trees stand in (props).
         Kind::Tree => return None,
     })
 }
@@ -141,16 +141,94 @@ const STONE_WALL: Model = Model {
     length: 4.42,
     height: 2.11,
 };
-const PINES: [Model; 2] = [
+// The game's trees, by kind; heights are the top of each model above its foot.
+/// Palms.
+const PALMS: [Model; 1] = [Model {
+    mesh: "vegetation\\big\\trees\\palm_2\\palm_2_lod0.mesh",
+    length: 0.0,
+    height: 15.6,
+}];
+/// Aleppo pines, standing in for Canary and Scots pines too.
+const PINES: [Model; 3] = [
     Model {
         mesh: "vegetation\\big\\trees\\pine_aleppo_custom_1\\lod0.mesh",
         length: 0.0,
         height: 15.6,
     },
     Model {
+        mesh: "vegetation\\big\\trees\\pine_aleppo_custom_2\\lod0.mesh",
+        length: 0.0,
+        height: 18.6,
+    },
+    Model {
+        mesh: "vegetation\\big\\trees\\pine_aleppo_nords\\pine_aleppo_nords_lod0.mesh",
+        length: 0.0,
+        height: 15.5,
+    },
+];
+/// Stone pines.
+const STONE_PINES: [Model; 2] = [
+    Model {
         mesh: "vegetation\\big\\trees\\stonepine\\stonepine_1_lod0.mesh",
         length: 0.0,
         height: 17.5,
+    },
+    Model {
+        mesh: "vegetation\\big\\trees\\stonepine\\stonepine_02_lod0.mesh",
+        length: 0.0,
+        height: 20.2,
+    },
+];
+/// Cypresses.
+const CYPRESSES: [Model; 1] = [Model {
+    mesh: "vegetation\\big\\trees\\laguna_cypress\\lagunacypress_01_lod0.mesh",
+    length: 0.0,
+    height: 9.6,
+}];
+/// Beeches, a plane, a birch, a poplar and a maple.
+const BROADLEAVES: [Model; 6] = [
+    Model {
+        mesh: "vegetation\\big\\trees\\beech_10\\var1\\beech_10_1_lod0.mesh",
+        length: 0.0,
+        height: 10.8,
+    },
+    Model {
+        mesh: "vegetation\\big\\trees\\beech_10\\var2\\beech_10_2_lod0.mesh",
+        length: 0.0,
+        height: 11.0,
+    },
+    Model {
+        mesh: "vegetation\\big\\trees\\plane_london_custom_1\\lod0.mesh",
+        length: 0.0,
+        height: 14.4,
+    },
+    Model {
+        mesh: "vegetation\\big\\trees\\birch_custom_2\\lod0.mesh",
+        length: 0.0,
+        height: 8.8,
+    },
+    Model {
+        mesh: "vegetation\\big\\trees\\poplar_custom_1\\lod0.mesh",
+        length: 0.0,
+        height: 16.5,
+    },
+    Model {
+        mesh: "vegetation\\big\\trees\\maple_red_custom_1\\lod0.mesh",
+        length: 0.0,
+        height: 10.4,
+    },
+];
+/// Spruces.
+const FIRS: [Model; 2] = [
+    Model {
+        mesh: "vegetation\\big\\trees\\spruce_norway_custom_1\\lod0.mesh",
+        length: 0.0,
+        height: 21.4,
+    },
+    Model {
+        mesh: "vegetation\\big\\trees\\spruce_norway_custom_2\\lod0.mesh",
+        length: 0.0,
+        height: 20.6,
     },
 ];
 /// The game's inflatable start arch: its mesh and the width between its feet (along its x).
@@ -164,8 +242,26 @@ const WALL_HEIGHT_M: f32 = 1.2;
 /// One instance: position (game axes), rotation (degrees about x, y, z), scale.
 type Instance = ([f32; 3], [f32; 3], [f32; 3]);
 
-/// The game's models for our props, as instance sets keyed by model and square.
-fn instances(props: &[gt_mesh::props::Prop]) -> std::collections::BTreeMap<(&'static str, i64, i64), Vec<Instance>> {
+/// The models a kind of tree is drawn with.
+fn tree_models(t: gt_mesh::flora::TreeType) -> &'static [Model] {
+    use gt_mesh::flora::TreeType;
+    match t {
+        TreeType::Palm => &PALMS,
+        TreeType::Pine => &PINES,
+        TreeType::StonePine => &STONE_PINES,
+        TreeType::Cypress => &CYPRESSES,
+        TreeType::Broadleaf => &BROADLEAVES,
+        TreeType::Fir => &FIRS,
+    }
+}
+
+/// The game's models for our props, as instance sets keyed by model and square. Trees are chosen
+/// for region `flora` by the height above the sea they stand at (their height plus `h_ref`).
+fn instances(
+    props: &[gt_mesh::props::Prop],
+    flora: gt_mesh::flora::Flora,
+    h_ref: f64,
+) -> std::collections::BTreeMap<(&'static str, i64, i64), Vec<Instance>> {
     use gt_mesh::props::PropKind;
     let mut sets: std::collections::BTreeMap<(&'static str, i64, i64), Vec<Instance>> = Default::default();
     for (k, p) in props.iter().enumerate() {
@@ -209,7 +305,8 @@ fn instances(props: &[gt_mesh::props::Prop]) -> std::collections::BTreeMap<(&'st
                 put(m, pos, face, [1.0; 3]);
             }
             PropKind::Tree => {
-                let m = &PINES[k % 3 / 2];
+                let models = tree_models(gt_mesh::flora::tree_at(flora, p.pos[2] as f64 + h_ref, k));
+                let m = &models[(k / 7) % models.len()];
                 let s = p.length / m.height;
                 put(m, [pos[0], pos[1] - 0.2, pos[2]], p.heading.to_degrees(), [s; 3]);
             }
@@ -771,7 +868,7 @@ impl Package {
         }
         // The game's own guardrails, walls and pines where ours stand (ours stay, unseen, for
         // collision).
-        for ((mesh, cx, cz), set) in instances(&t.props) {
+        for ((mesh, cx, cz), set) in instances(&t.props, gt_mesh::flora::flora(t.meta.lat, t.meta.lon), t.h_ref) {
             let flat = |f: fn(&Instance) -> [f32; 3]| set.iter().flat_map(f).collect::<Vec<f32>>();
             let name = format!(
                 "{}_{cx}_{cz}",
@@ -1294,7 +1391,7 @@ mod prop_tests {
             heading: std::f32::consts::FRAC_PI_2,
             length: 4.0,
         };
-        let sets = instances(&[p]);
+        let sets = instances(&[p], gt_mesh::flora::Flora::Temperate, 0.0);
         let rail = &sets[&(GUARDRAIL.mesh, 0, 0)][0];
         assert_eq!(rail.0, [10.0, 1.0, -20.0]);
         assert!((rail.1[1] - 90.0).abs() < 1e-3, "{:?}", rail.1);
@@ -1311,8 +1408,33 @@ mod prop_tests {
             heading: std::f32::consts::FRAC_PI_2,
             length: 0.0,
         };
-        let sets = instances(&[p]);
+        let sets = instances(&[p], gt_mesh::flora::Flora::Temperate, 0.0);
         let sign = &sets[&(STOP_SIGN.mesh, 0, 0)][0];
         assert!((sign.1[1].abs() - 180.0).abs() < 1e-3, "{:?}", sign.1);
+    }
+
+    #[test]
+    fn trees_by_the_coast_of_the_canaries_are_mostly_palms_and_pines_above() {
+        use gt_mesh::flora::Flora;
+        let tree = |z: f32| Prop {
+            kind: PropKind::Tree,
+            pos: [0.0, 0.0, z],
+            heading: 0.0,
+            length: 10.0,
+        };
+        let count = |z: f32, m: &Model| {
+            let props: Vec<Prop> = (0..200).map(|_| tree(z)).collect();
+            instances(&props, Flora::Canary, 50.0)
+                .get(&(m.mesh, 0, 0))
+                .map_or(0, |v| v.len())
+        };
+        assert!(count(0.0, &PALMS[0]) > 100);
+        assert_eq!(count(1000.0, &PALMS[0]), 0);
+        // Scaled to the height asked for.
+        let props = [tree(1000.0)];
+        let sets = instances(&props, Flora::Canary, 0.0);
+        let (key, set) = sets.iter().next().unwrap();
+        let m = PINES.iter().find(|m| m.mesh == key.0).unwrap();
+        assert!((set[0].2[1] - 10.0 / m.height).abs() < 1e-4);
     }
 }

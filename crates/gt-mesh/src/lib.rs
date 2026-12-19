@@ -7,6 +7,7 @@
 
 pub mod barriers;
 pub mod buildings;
+pub mod flora;
 pub mod image;
 pub mod markings;
 pub mod mesh;

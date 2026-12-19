@@ -37,7 +37,7 @@ The work towards 0.1.
 - **Assetto Corsa**: a track folder with KN5, DDS textures, `fast_lane.ai`, ini and UI files,
   checked after writing, and installed into the game.
 - **Assetto Corsa EVO** (experimental): a package checked against the game's own schemas, with
-  the game's own materials, guardrails, stone walls, pines and start arches, aerial photos,
+  the game's own materials, guardrails, stone walls, start arches and trees chosen by region and height, aerial photos,
   A-to-B, time-attack, hot-lap, race and hot-stint events. The game reads tracks only from its own
   `content.kspkg`, so installing adds the track and its menu tables at the end of that file (the
   original bytes untouched; removing them cuts it back), and refuses while the game is running.
