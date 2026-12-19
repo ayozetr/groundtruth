@@ -94,6 +94,7 @@ groundtruth inspect tracks/gt_carretera_de_la_esperanza/gt_carretera_de_la_esper
 | `--buildings`, `--building-reach` | `auto`, 150 | Buildings from the Catastro (Spain) or OSM |
 | `--barriers` | `auto` | Guardrails where the ground drops, walls and signs from OSM |
 | `--side-roads` | `auto` | The first 40 m of every road meeting the stage |
+| `--far-ground` | `auto` | The ground out to 3 km, seen only, so the sky doesn't show past the edge |
 | `--out`, `--cache`, `--ac-dir` | | Output folder, cache folder, AC's folder if not found |
 
 ## Installing and removing

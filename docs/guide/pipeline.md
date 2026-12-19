@@ -79,6 +79,10 @@ station, its surface. Everything else is built along this profile.
   (radius under 25 m) gets a warning triangle with its bend's arrow, 90 m before it on the
   drivers' right beyond the verge, facing them. Only within the timed stage, clear of side roads,
   and at least 150 m after the previous warning, so a run of hairpins gets one.
+- **Far ground**: `far_###` tiles about 1 km across from `reach - 40 m` out to 3 km, a 32 m grid
+  straight from the DEM (Copernicus out there), 1 m below it so the modelled ground hides it where
+  they overlap; photos at 4 m a pixel. Seen only: `FAR_` in AC (no leading digit), no surface in
+  EVO, no shadows.
 - **Banks**: on photo-draped tiles, faces steeper than 35° are split off into a mesh of their own
   without the photo (seen from above, a few pixels would be stretched down the whole bank); they
   take the ground's own texture, bare earth in EVO.

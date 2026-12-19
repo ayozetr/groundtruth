@@ -92,6 +92,9 @@ pub struct Options {
     pub barriers: bool,
     /// The first metres of every road meeting the stage.
     pub side_roads: bool,
+    /// The ground beyond `reach`, coarse and seen only, out to [`terrain::FAR_M`], so the world
+    /// doesn't end at the modelled ground's edge.
+    pub far_ground: bool,
     pub tree_spacing: f64,
     pub tree_reach: f64,
     pub buildings: bool,
@@ -147,6 +150,9 @@ pub enum OrthoSource {
 /// Fetches an orthophoto for each terrain tile and maps it onto the tile: the image covers the
 /// tile's latitude-longitude box and each vertex's UV comes from its own coordinates, so the
 /// photo lies where it was taken. Returns the images, indexed by `Mesh::image`.
+/// Metres per photo pixel on the far ground.
+const FAR_PHOTO_RES: f64 = 4.0;
+
 fn drape_orthophotos(
     client: &Client,
     provider: Provider,
@@ -185,6 +191,8 @@ fn drape_orthophotos(
         let (e1, n1) = frame.to_en(LatLon::new(area.north, area.east));
         // Powers of two, so every mip level halves cleanly: the nearest one, so a 257 m tile at
         // 0.5 m gets 512 px rather than 1024. Capped at 2048.
+        // The far ground is only seen from afar: 4 m a pixel is plenty.
+        let res_m = if m.style == 2 { FAR_PHOTO_RES.max(res_m) } else { res_m };
         let px = |metres: f64| {
             let want = (metres / res_m).max(16.0);
             let up = (want.ceil() as u32).next_power_of_two();
@@ -530,7 +538,13 @@ pub fn plan(o: &Options, progress: &mut dyn FnMut(Event)) -> Result<Plan> {
         ElevationSource::Auto => r.points.iter().all(|p| gt_geo::rgealti::in_france(*p)),
     };
     say!(Elevation, "loading Copernicus GLO-30");
-    let copernicus = Dem::load(&client, BBox::around(&r.points, margin))?;
+    // The far ground needs heights much further out: Copernicus has them everywhere.
+    let far_margin = if o.far_ground {
+        margin.max(terrain::FAR_M + 100.0)
+    } else {
+        margin
+    };
+    let copernicus = Dem::load(&client, BBox::around(&r.points, far_margin))?;
     let mdt05 = if use_mdt {
         let tiles = mdt::tiles_along(&r.points, margin);
         let m = Mdt05::load(&client, &tiles, |k, n| tick!(Elevation, k, n, "IGN MDT05 tile {k}/{n}"))?;
@@ -658,6 +672,16 @@ pub fn build(o: &Options, plan: Plan, progress: &mut dyn FnMut(Event)) -> Result
     let mut meshes = road::road_meshes(&p, h_ref);
     meshes.extend(road::end_walls(&p, h_ref));
     let mut ground = terrain::terrain_meshes(&p, o.reach, h_ref, height);
+    if o.far_ground {
+        let far = terrain::far_terrain(&p, o.reach, terrain::FAR_M, h_ref, height);
+        say!(
+            Geometry,
+            "far ground: {} tiles out to {:.0} km",
+            far.len(),
+            terrain::FAR_M / 1000.0
+        );
+        ground.extend(far);
+    }
     let provider = match o.ortho {
         OrthoSource::None => None,
         OrthoSource::Auto => Provider::for_route(&r.points),

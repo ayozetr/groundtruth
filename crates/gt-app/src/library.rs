@@ -28,6 +28,8 @@ pub struct Settings {
     pub evo: bool,
     /// The first metres of the roads meeting the stage.
     pub side_roads: bool,
+    /// The ground out to 3 km, seen only.
+    pub far_ground: bool,
 }
 
 /// The command line's defaults.
@@ -45,6 +47,7 @@ impl Default for Settings {
             reach: 250.0,
             evo: false,
             side_roads: true,
+            far_ground: true,
         }
     }
 }

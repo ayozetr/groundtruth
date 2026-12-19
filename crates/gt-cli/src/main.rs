@@ -86,6 +86,10 @@ enum Command {
         /// The first metres of every road meeting the stage: auto (yes), none.
         #[arg(long, value_enum, default_value = "auto")]
         side_roads: Trees,
+        /// The ground beyond --reach out to 3 km, coarse and seen only (no sky past the edge):
+        /// auto (yes), none.
+        #[arg(long, value_enum, default_value = "auto")]
+        far_ground: Trees,
         /// Buildings from the Catastro (Spain only): auto (yes), none.
         #[arg(long, value_enum, default_value = "auto")]
         buildings: Trees,
@@ -179,6 +183,7 @@ fn main() -> Result<()> {
             building_reach,
             barriers,
             side_roads,
+            far_ground,
             layouts,
             ai_line,
         } => {
@@ -205,6 +210,7 @@ fn main() -> Result<()> {
                     buildings: buildings == Trees::Auto,
                     barriers: barriers == Trees::Auto,
                     side_roads: side_roads == Trees::Auto,
+                    far_ground: far_ground == Trees::Auto,
                     building_reach,
                     directions: match layouts {
                         Layouts::Forward => gt_track::Directions::Forward,

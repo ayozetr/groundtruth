@@ -55,6 +55,8 @@ fn ac_name(m: &Mesh, counters: &mut HashMap<Kind, usize>) -> (String, String) {
             },
         ),
         Kind::Verge => (format!("1GRASS_V{k:03}"), "grass"),
+        // The far ground: no leading digit, seen and not solid.
+        Kind::Terrain if m.style == 2 => (format!("FAR_{k:03}"), "terrain"),
         Kind::Terrain => (format!("1GRASS_T{k:03}"), "terrain"),
         // No leading digit: visual only, cars pass through.
         Kind::Tree => (format!("TREES_{k:03}"), "tree"),

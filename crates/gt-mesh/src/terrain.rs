@@ -168,6 +168,100 @@ pub fn terrain_meshes(p: &Profile, reach: f64, h_ref: f64, dem: impl Fn(f64, f64
     meshes
 }
 
+/// The far ground: out to this from the route, so the world doesn't end at the modelled ground's
+/// edge (the sky showing past it, or no sea beside a coast road).
+pub const FAR_M: f64 = 3000.0;
+/// Its grid, coarse: it is only ever seen from afar.
+const FAR_SPACING: f64 = 32.0;
+/// Its quads per tile side (a tile is about 1 km).
+const FAR_TILE: usize = 32;
+/// It starts this far inside the modelled ground's edge and lies this far below the DEM, so it
+/// hides under the modelled ground where they overlap.
+const FAR_OVERLAP: f64 = 40.0;
+const FAR_SINK: f64 = 1.0;
+
+/// `far_###` meshes: the ground from `reach - FAR_OVERLAP` out to `far` around the route, straight
+/// from the DEM (no road shaping), sunk a little. Kind `Terrain`, style 2: seen, not solid.
+pub fn far_terrain(p: &Profile, reach: f64, far: f64, h_ref: f64, dem: impl Fn(f64, f64) -> f64) -> Vec<Mesh> {
+    let (mut e0, mut n0, mut e1, mut n1) = (f64::MAX, f64::MAX, f64::MIN, f64::MIN);
+    for i in 0..p.len() {
+        e0 = e0.min(p.east[i]);
+        e1 = e1.max(p.east[i]);
+        n0 = n0.min(p.north[i]);
+        n1 = n1.max(p.north[i]);
+    }
+    let origin_e = ((e0 - far) / FAR_SPACING).floor() * FAR_SPACING;
+    let origin_n = ((n0 - far) / FAR_SPACING).floor() * FAR_SPACING;
+    let cols = (((e1 + far) - origin_e) / FAR_SPACING).ceil() as usize;
+    let rows = (((n1 + far) - origin_n) / FAR_SPACING).ceil() as usize;
+    // Quads whose centre is within `reach - FAR_OVERLAP` of the route belong to the modelled
+    // ground: stamped from the stations every half cell.
+    let inner = (reach - FAR_OVERLAP).max(0.0);
+    let mut taken = vec![false; cols * rows];
+    let rad = (inner / FAR_SPACING).ceil() as i64 + 1;
+    let mut last: Option<(f64, f64)> = None;
+    for i in 0..p.len() {
+        if last.is_some_and(|(e, n)| (p.east[i] - e).hypot(p.north[i] - n) < FAR_SPACING / 2.0) && i + 1 < p.len() {
+            continue;
+        }
+        last = Some((p.east[i], p.north[i]));
+        let (ce, cn) = (
+            ((p.east[i] - origin_e) / FAR_SPACING) as i64,
+            ((p.north[i] - origin_n) / FAR_SPACING) as i64,
+        );
+        for dn in -rad..=rad {
+            for de in -rad..=rad {
+                let (x, y) = (ce + de, cn + dn);
+                if x < 0 || y < 0 || x as usize >= cols || y as usize >= rows {
+                    continue;
+                }
+                let (cx, cy) = (
+                    origin_e + (x as f64 + 0.5) * FAR_SPACING,
+                    origin_n + (y as f64 + 0.5) * FAR_SPACING,
+                );
+                if (cx - p.east[i]).hypot(cy - p.north[i]) <= inner {
+                    taken[y as usize * cols + x as usize] = true;
+                }
+            }
+        }
+    }
+    let mut meshes = Vec::new();
+    for ty in (0..rows).step_by(FAR_TILE) {
+        for tx in (0..cols).step_by(FAR_TILE) {
+            let mut m = Mesh::new(format!("far_{:03}", meshes.len()), Kind::Terrain);
+            m.style = 2;
+            let mut vid: HashMap<(usize, usize), u32> = HashMap::new();
+            let mut vertex = |m: &mut Mesh, x: usize, y: usize| -> u32 {
+                *vid.entry((x, y)).or_insert_with(|| {
+                    let (e, n) = (origin_e + x as f64 * FAR_SPACING, origin_n + y as f64 * FAR_SPACING);
+                    m.push_vertex(
+                        local(e, n, dem(e, n) - FAR_SINK - h_ref),
+                        [(e / 64.0) as f32, (n / 64.0) as f32],
+                    )
+                })
+            };
+            for y in ty..(ty + FAR_TILE).min(rows) {
+                for x in tx..(tx + FAR_TILE).min(cols) {
+                    if taken[y * cols + x] {
+                        continue;
+                    }
+                    let a = vertex(&mut m, x, y);
+                    let b = vertex(&mut m, x + 1, y);
+                    let c = vertex(&mut m, x + 1, y + 1);
+                    let d = vertex(&mut m, x, y + 1);
+                    m.push_quad(a, b, c, d);
+                }
+            }
+            if !m.is_empty() {
+                m.compute_normals();
+                m.cast_shadows = false;
+                meshes.push(m);
+            }
+        }
+    }
+    meshes
+}
+
 /// Ground steeper than this gets no photo: seen from above, a few pixels would be stretched over
 /// a whole bank (streaks down cuttings and embankments).
 pub const PHOTO_MAX_SLOPE_DEG: f64 = 35.0;
@@ -176,6 +270,10 @@ pub const PHOTO_MAX_SLOPE_DEG: f64 = 35.0;
 /// named `<name>_steep`, with no image (the kind's own world-projected look). The tile keeps the
 /// rest. Vertices are copied as they are, so the two still meet exactly.
 pub fn split_steep(m: &mut Mesh, max_deg: f64) -> Option<Mesh> {
+    // The far ground is coarse and seen from afar: left whole.
+    if m.style == 2 {
+        return None;
+    }
     let min_up = max_deg.to_radians().cos();
     let steep = |t: &[u32; 3]| {
         let [a, b, c] = t.map(|i| m.positions[i as usize].map(f64::from));
@@ -219,6 +317,42 @@ pub fn split_steep(m: &mut Mesh, max_deg: f64) -> Option<Mesh> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_far_ground_rings_the_modelled_one_and_is_not_solid() {
+        let p = Profile::build(&[(0.0, 0.0), (400.0, 0.0)], &[6.0], |_, _| 100.0);
+        let far = far_terrain(&p, 250.0, 1000.0, 100.0, |_, _| 50.0);
+        assert!(!far.is_empty());
+        assert!(
+            far.iter()
+                .all(|m| m.kind == Kind::Terrain && m.style == 2 && m.name.starts_with("far_"))
+        );
+        // Nothing near the road (the modelled ground is there); out to about 1 km.
+        let mut max_r: f32 = 0.0;
+        for m in &far {
+            for t in &m.triangles {
+                let c = t.iter().fold([0.0f32; 3], |a, &i| {
+                    let q = m.positions[i as usize];
+                    [a[0] + q[0] / 3.0, a[1] + q[1] / 3.0, a[2] + q[2] / 3.0]
+                });
+                let d = if c[0] < 0.0 {
+                    c[0].hypot(c[1])
+                } else if c[0] > 400.0 {
+                    (c[0] - 400.0).hypot(c[1])
+                } else {
+                    c[1].abs()
+                };
+                assert!(d > 250.0 - 40.0 - 32.0, "a far quad at {d} m from the road");
+                max_r = max_r.max(d);
+                // DEM height, sunk, with h_ref off.
+                assert!((c[2] - (50.0 - 1.0 - 100.0)).abs() < 1e-3);
+            }
+        }
+        assert!(max_r > 900.0, "{max_r}");
+        // Not split into banks.
+        let mut m = far[0].clone();
+        assert!(split_steep(&mut m, PHOTO_MAX_SLOPE_DEG).is_none());
+    }
 
     #[test]
     fn steep_faces_lose_the_photo_and_flat_ones_keep_it() {

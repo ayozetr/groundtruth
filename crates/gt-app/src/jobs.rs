@@ -59,6 +59,7 @@ pub fn options(stage: &Stage, settings: &Settings) -> Options {
         buildings: settings.buildings,
         barriers: settings.barriers,
         side_roads: settings.side_roads,
+        far_ground: settings.far_ground,
         building_reach: settings.building_reach,
         directions: match settings.ways {
             Ways::Up => gt_track::Directions::Forward,

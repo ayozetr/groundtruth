@@ -75,6 +75,8 @@ fn look(m: &Mesh) -> Option<(&'static (&'static str, &'static str), Option<&'sta
             Surface::Asphalt => (&ASPHALT, Some("side"), true),
             Surface::Gravel | Surface::Dirt => (&SAND, Some("side_unsealed"), true),
         },
+        // The far ground: seen, not solid.
+        Kind::Terrain if m.style == 2 => (&GRASS, None, true),
         // Banks too steep for the photo: bare earth.
         Kind::Terrain if m.style == 1 && m.image.is_none() => (&SAND, Some("grass"), true),
         Kind::Verge | Kind::Terrain => (&GRASS, Some("grass"), true),

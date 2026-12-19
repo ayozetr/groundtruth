@@ -671,6 +671,12 @@ fn legend(app: &mut App, ui: &mut egui::Ui) {
                     );
                 });
                 swatch_row(ui, theme::PHOTO, |ui| {
+                    ui.checkbox(
+                        &mut s.far_ground,
+                        t("Terreno lejano (hasta 3 km)", "Far ground (out to 3 km)"),
+                    );
+                });
+                swatch_row(ui, theme::PHOTO, |ui| {
                     ui.checkbox(&mut s.ortho, t("Ortofoto (en España)", "Aerial photo (in Spain)"));
                 });
                 if app_has_evo {

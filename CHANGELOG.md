@@ -18,6 +18,9 @@ The work towards 0.1.
 - Buildings from the Catastro in Spain and from OSM elsewhere.
 - Guardrails where the ground drops beside the road, and walls and barriers from OSM.
 - Side roads: the first 40 m of every road meeting the stage, off the track.
+- Far ground out to 3 km, coarse and seen only, so the world doesn't end at the edge (the sea
+  beside a coast road, the mountains behind).
+- No photo on banks too steep for one: bare ground instead of streaks.
 - Road signs from OSM: stops and give-ways on the side roads, milestones beside the stage.
 - EVO: a minimap, a menu outline and a card picture for every layout.
 - Bend warnings before hairpins and very tight bends, each way the stage is driven.

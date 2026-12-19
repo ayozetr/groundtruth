@@ -26,6 +26,9 @@ Everything a Groundtruth track carries today, wherever the data allows. How each
 - The first 40 m of every road meeting the stage, so a junction looks like one: level with the
   stage across its verge, then down onto the ground; drivable, but off the track. Trees and
   buildings keep off them, and guardrails leave the junctions clear.
+- The ground beyond the modelled strip out to 3 km, from the elevation model on a 32 m grid with
+  aerial photos at 4 m a pixel: seen, not solid, casting no shadows, so the sky doesn't show past
+  the edge and the sea shows beside a coast road.
 - Road signs from OSM: stops and give-ways on the side roads where they are mapped, on the right
   of drivers coming up to the stage and facing them; milestones beside the stage with their
   kilometre on both faces. Drawn by our own code in AC; the game's own stop and give-way signs in
