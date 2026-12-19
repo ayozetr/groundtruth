@@ -44,6 +44,8 @@ Everything a Groundtruth track carries today, wherever the data allows. How each
 - TV replay cameras every ~220 m: beside the road on the outside of the bends, 3.5 m up, aimed
   back at the oncoming cars, kept out of buildings and trees.
 - Textures in DXT1 (AC); in EVO, the game's own materials and models (see [Assetto Corsa EVO](evo.md)).
+- In EVO, the roadside dressed with the game's own models: marker posts, a convex mirror at blind
+  junctions, street lamps through villages, and rocks and shrubs of the region beyond the verge.
 - A start grid (up to 5 cars), timing gates, a hot-lap start, invisible walls at both ends.
 - An AI racing line (minimum curvature, 1 m clear of each edge) with a speed profile, and pace
   hints that stop the AI after the finish.

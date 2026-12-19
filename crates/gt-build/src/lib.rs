@@ -1145,6 +1145,59 @@ pub fn build(o: &Options, plan: Plan, progress: &mut dyn FnMut(Event)) -> Result
         );
         std::fs::remove_dir_all(&dir).with_context(|| format!("clearing {}", dir.display()))?;
     }
+    // Roadside dressing for games with models of their own: marker posts, mirrors at blind
+    // junctions, lamps through villages, rocks and shrubs.
+    {
+        let idx = terrain::StationIndex::new(&p);
+        let ground = |e: f64, n: f64| terrain::ground_height(&p, &idx, e, n, height(e, n));
+        let rails: Vec<Vec<(f64, f64)>> = if o.barriers {
+            [1.0, -1.0]
+                .iter()
+                .map(|&side| gt_mesh::barriers::drop_runs(&p, height, side))
+                .collect()
+        } else {
+            vec![Vec::new(), Vec::new()]
+        };
+        let junctions = gt_mesh::side_roads::junctions(&p, &side);
+        let posts = gt_mesh::dressing::marker_posts(
+            &p,
+            h_ref,
+            |side, s| {
+                rails[usize::from(side < 0.0)]
+                    .iter()
+                    .any(|r| s >= r.0 - 4.0 && s <= r.1 + 4.0)
+            },
+            &junctions,
+        );
+        let mirrors = gt_mesh::dressing::mirrors(&p, &side, h_ref, ground);
+        let village = gt_mesh::dressing::VILLAGE_M;
+        let lamps = gt_mesh::dressing::lamps(&p, h_ref, |e, n| {
+            obstacles
+                .iter()
+                .any(|ring| ring.iter().any(|q| (q.0 - e).hypot(q.1 - n) < village))
+        });
+        let scattered = gt_mesh::dressing::scatter(&p, h_ref, ground, |e, n| {
+            height(e, n) > 0.5
+                && !gt_mesh::side_roads::on_any(&side, e, n, 2.0)
+                && !trunks.iter().any(|&(x, y)| (x - e).hypot(y - n) < 3.0)
+                && !obstacles
+                    .iter()
+                    .any(|ring| inside(ring, e, n) || ring.iter().any(|q| (q.0 - e).hypot(q.1 - n) < 4.0))
+        });
+        say!(
+            Geometry,
+            "dressing: {} marker posts, {} mirrors, {} lamps, {} rocks and shrubs",
+            posts.len(),
+            mirrors.len(),
+            lamps.len(),
+            scattered.len()
+        );
+        props.extend(posts);
+        props.extend(mirrors);
+        props.extend(lamps);
+        props.extend(scattered);
+    }
+
     let mut track = Track::new(
         id.clone(),
         meta,

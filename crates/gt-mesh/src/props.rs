@@ -21,6 +21,15 @@ pub enum PropKind {
     BendRight,
     /// A tree standing at `pos`, `length` metres tall, turned `heading` about the vertical.
     Tree,
+    /// A marker post at the road's edge, facing `heading`.
+    MarkerPost,
+    /// A convex mirror at a blind junction, facing `heading`.
+    Mirror,
+    /// A street lamp; `heading` is its local +x, away from the road (the arm reaches the other way).
+    Lamp,
+    /// A rock or a shrub, `length` metres tall, turned `heading` about the vertical.
+    Rock,
+    Shrub,
 }
 
 #[derive(Debug, Clone, PartialEq)]

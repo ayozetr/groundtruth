@@ -59,6 +59,10 @@ Under `content\tracks\<id>\`:
   Aleppo and stone pines with a few cypresses, pines only above 1300 m; elsewhere broadleaf trees
   (beech, plane, birch, poplar, maple), giving way to spruce between 1000 and 1600 m. Our own
   barrier meshes and tree trunks stay, unseen, for collision.
+- **Roadside dressing**, the game's models too: its marker post, its convex mirror on a pole, its
+  street lamp (arm over the road), five rocks and boulders (the nearest in size, scaled to the size
+  asked) and shrubs by region: dry scrub, saltbush, yucca and dwarf palms in the Canaries, forest
+  shrubs and bushes elsewhere. Not solid.
 - **Menus and minimap**: for each layout, a minimap texture (the road in white on a clear square),
   the outline the track menus draw (an SVG) and a card picture, under
   `uiresources\images\trackmaps` and `uiresources\images\tracks`, named `<track>-<layout>` from

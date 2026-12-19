@@ -18,6 +18,8 @@ The work towards 0.1.
 - Buildings from the Catastro in Spain and from OSM elsewhere.
 - Guardrails where the ground drops beside the road, and walls and barriers from OSM.
 - Side roads: the first 40 m of every road meeting the stage, off the track.
+- EVO: the roadside dressed with the game's own models: marker posts, mirrors at blind junctions,
+  street lamps through villages, rocks and shrubs of the region.
 - Bridges laid level across their valleys, on a concrete deck with parapets and piers (the game's
   own concrete in EVO); tunnels laid level through an open cutting.
 - Painted lines from OSM and the road's shape: edge lines, a centre line solid through blind bends

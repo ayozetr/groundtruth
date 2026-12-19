@@ -235,6 +235,96 @@ const FIRS: [Model; 2] = [
     },
 ];
 /// The game's inflatable start arch: its mesh and the width between its feet (along its x).
+const MARKER_POST: Model = Model {
+    mesh: "props\\markerpost\\markerpost_lod0.mesh",
+    length: 0.0,
+    height: 1.01,
+};
+const MIRROR: Model = Model {
+    mesh: "props\\general_roads_props\\mirror_pole\\mirror_pole_lod_0.mesh",
+    length: 0.0,
+    height: 2.41,
+};
+/// Its arm reaches 1.3 m along its local -x.
+const LAMP: Model = Model {
+    mesh: "props\\general_roads_props\\street_lamps\\eifel\\common_1\\lamp_post_a_lod0.mesh",
+    length: 0.0,
+    height: 6.39,
+};
+const ROCKS: [Model; 5] = [
+    Model {
+        mesh: "props\\rocks-stones\\boulder_1\\boulder_1_lod0.mesh",
+        length: 0.0,
+        height: 1.39,
+    },
+    Model {
+        mesh: "props\\rocks-stones\\boulder_3\\boulder_3_lod0.mesh",
+        length: 0.0,
+        height: 1.05,
+    },
+    Model {
+        mesh: "props\\rocks-stones\\boulder_5\\boulder_5_lod0.mesh",
+        length: 0.0,
+        height: 0.40,
+    },
+    Model {
+        mesh: "props\\rocks-stones\\rock_medium_04\\rock_medium_04_lod0.mesh",
+        length: 0.0,
+        height: 0.48,
+    },
+    Model {
+        mesh: "props\\rocks-stones\\nature_rock_boulder\\nature_rock_boulder_lod0.mesh",
+        length: 0.0,
+        height: 1.06,
+    },
+];
+const SHRUB_FOREST: Model = Model {
+    mesh: "vegetation\\mid\\shrub_forest_1\\var1.mesh",
+    length: 0.0,
+    height: 0.96,
+};
+const SHRUB_SMALL: Model = Model {
+    mesh: "vegetation\\mid\\shrub_forest_2\\var10.mesh",
+    length: 0.0,
+    height: 0.70,
+};
+const SHRUB_TALL: Model = Model {
+    mesh: "vegetation\\mid\\shrub\\shrub_04_lod0.mesh",
+    length: 0.0,
+    height: 2.81,
+};
+const DRY_SHRUB: Model = Model {
+    mesh: "vegetation\\mid\\desert_cotton\\desert_shrub_1.mesh",
+    length: 0.0,
+    height: 1.15,
+};
+const SALTBUSH: Model = Model {
+    mesh: "vegetation\\low\\plants\\saltbush\\var1\\export\\var1_lod0.mesh",
+    length: 0.0,
+    height: 2.43,
+};
+const YUCCA: Model = Model {
+    mesh: "vegetation\\mid\\yucca\\yucca_lod0.mesh",
+    length: 0.0,
+    height: 1.54,
+};
+const DWARF_PALM: Model = Model {
+    mesh: "vegetation\\mid\\palm_1\\var1\\var1_lod0.mesh",
+    length: 0.0,
+    height: 1.61,
+};
+/// Shrubs by region: dry scrub, succulents and dwarf palms on the Canaries' coasts; scrub and
+/// bushes around the Mediterranean; forest shrubs elsewhere. The tall ones are drawn at their own
+/// height rather than the size asked.
+fn shrub_models(flora: gt_mesh::flora::Flora) -> &'static [&'static Model] {
+    use gt_mesh::flora::Flora;
+    match flora {
+        Flora::Canary => &[&DRY_SHRUB, &SALTBUSH, &YUCCA, &DWARF_PALM, &SHRUB_SMALL],
+        Flora::Mediterranean => &[&SHRUB_FOREST, &SHRUB_SMALL, &DRY_SHRUB, &SHRUB_TALL],
+        Flora::Temperate => &[&SHRUB_FOREST, &SHRUB_SMALL, &SHRUB_TALL],
+    }
+}
+
 const ARCH: &str = "content\\tracks\\common_assets\\meshes\\props\\inflatable_arc\\inflatable_arc_free.mesh";
 const ARCH_WIDTH_M: f32 = 10.5;
 /// Props are grouped into instance sets by squares of this side, so the game can cull them.
@@ -312,6 +402,36 @@ fn instances(
                 let m = &models[(k / 7) % models.len()];
                 let s = p.length / m.height;
                 put(m, [pos[0], pos[1] - 0.2, pos[2]], p.heading.to_degrees(), [s; 3]);
+            }
+            PropKind::MarkerPost | PropKind::Mirror => {
+                let face = dir[0].atan2(dir[2]).to_degrees();
+                let m = if p.kind == PropKind::Mirror {
+                    &MIRROR
+                } else {
+                    &MARKER_POST
+                };
+                put(m, pos, face, [1.0; 3]);
+            }
+            PropKind::Lamp => put(&LAMP, pos, along, [1.0; 3]),
+            PropKind::Rock => {
+                // The model nearest the size asked, scaled to it; half its foot in the ground.
+                let m = ROCKS
+                    .iter()
+                    .min_by(|a, b| (a.height - p.length).abs().total_cmp(&(b.height - p.length).abs()))
+                    .unwrap_or(&ROCKS[0]);
+                let s = p.length / m.height;
+                put(
+                    m,
+                    [pos[0], pos[1] - 0.1 * p.length, pos[2]],
+                    p.heading.to_degrees(),
+                    [s; 3],
+                );
+            }
+            PropKind::Shrub => {
+                let models = shrub_models(flora);
+                let m = models[k % models.len()];
+                let s = if m.height > 2.0 { 1.0 } else { p.length / m.height };
+                put(m, [pos[0], pos[1] - 0.05, pos[2]], p.heading.to_degrees(), [s; 3]);
             }
         }
     }

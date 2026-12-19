@@ -8,6 +8,7 @@
 pub mod barriers;
 pub mod bridges;
 pub mod buildings;
+pub mod dressing;
 pub mod flora;
 pub mod image;
 pub mod markings;

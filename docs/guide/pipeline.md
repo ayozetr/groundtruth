@@ -84,6 +84,19 @@ climb over the hill).
   edge is more than 2.5 m below the road (runs of at least 24 m, gaps under 16 m filled, clear of
   the gates); walls, retaining walls and road barriers from OSM, cut back from the road and its
   verges; dry-stone walls 1.2 m high.
+- **Roadside dressing** (props for a game with models of its own; none solid):
+  - marker posts 1 m outside each edge, every 50 m, every 25 m in bends under 300 m radius and
+    every 12.5 m under 120 m (the mean radius over 30 m, so OSM's corner at a junction's node
+    doesn't count as a bend); none on bridges, along guardrails or within 12 m of a junction;
+  - a convex mirror across the stage from each junction where the stage turns on a radius under
+    60 m on average from 30 m before to 30 m after it, on the verge's outer half, facing the side
+    road's mouth;
+  - street lamps every 30 m on the right wherever buildings stand within 25 m of the centreline
+    for 60 m or more;
+  - rocks and shrubs beyond the verge, from 1.5 m to 28 m past it, a slot every 6 m a side filled
+    about one time in three (the same every time): mostly rocks on ground steeper than 28°, mostly
+    shrubs elsewhere, small rocks only within 6 m of the verge, none on side roads, by buildings or
+    trunks, or at sea level.
 - **Side roads**: every OSM road with a node on the stage's centreline is followed away from it
   (driveways and car parks left out), and its first 40 m built, from just inside the stage's edge:
   level with the stage across the verge, then easing over 15 m onto the ground. Junctions within
