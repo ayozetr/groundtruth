@@ -75,6 +75,10 @@ station, its surface. Everything else is built along this profile.
   A milestone stands beyond the verge on the side it is mapped, facing along the stage, with its
   whole kilometre on both faces. The faces are their real shapes in the geometry, coloured from an
   atlas our code draws (letters and digits from a small pixel font).
+- **Bend warnings**: for each way of driving it, every bend of grade 1 or 2 in the pace notes
+  (radius under 25 m) gets a warning triangle with its bend's arrow, 90 m before it on the
+  drivers' right beyond the verge, facing them. Only within the timed stage, clear of side roads,
+  and at least 150 m after the previous warning, so a run of hairpins gets one.
 - **End walls**: invisible walls close the road at both ends.
 
 Besides meshes, the track carries **props**: guardrail and wall sections of about 4 m and every

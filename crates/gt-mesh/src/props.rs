@@ -16,6 +16,9 @@ pub enum PropKind {
     Stop,
     /// A give-way sign, as a stop.
     GiveWay,
+    /// Bend warnings, as a stop.
+    BendLeft,
+    BendRight,
     /// A tree standing at `pos`, `length` metres tall, turned `heading` about the vertical.
     Tree,
 }

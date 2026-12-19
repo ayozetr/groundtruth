@@ -18,6 +18,9 @@ pub enum SignKind {
     Stop,
     GiveWay,
     Milestone,
+    /// Warning of a dangerous bend ahead, to the left or the right.
+    BendLeft,
+    BendRight,
 }
 
 /// A sign placed: where its post stands (east, north, ground height with `h_ref` taken off), the
@@ -71,6 +74,7 @@ pub fn place(
                     let off = r.width / 2.0 + SIGN_OUT_M;
                     ((q.0 + left.0 * off, q.1 + left.1 * off), dir)
                 }),
+            SignKind::BendLeft | SignKind::BendRight => None,
             SignKind::Milestone => idx.nearest(*e, *n, 30.0).map(|(i, _)| {
                 let (le, ln) = p.left(i);
                 let lateral = (e - p.east[i]) * le + (n - p.north[i]) * ln;
@@ -79,6 +83,7 @@ pub fn place(
             }),
         };
         let Some(((x, y), face)) = placed else { continue };
+        // (Bends come from the road's shape, not the map: `bends`.)
         // Never on the stage itself.
         if idx.nearest(x, y, 10.0).is_some_and(|(i, d)| d < p.width[i] / 2.0 + 0.5) {
             continue;
@@ -95,6 +100,49 @@ pub fn place(
             face,
             label: label.clone(),
         });
+    }
+    out
+}
+
+/// A bend warning stands this far before the bend.
+pub const BEND_WARN_M: f64 = 90.0;
+/// After one warning, the next is at least this far on (a run of hairpins gets one, not a forest).
+const BEND_GAP_M: f64 = 150.0;
+
+/// Bend warnings for one way of driving the road: `p` in that way's order, `bends` the dangerous
+/// bends' starts along it and whether each turns left. Each stands `BEND_WARN_M` before its bend
+/// on the drivers' right beyond the verge, facing them; only within `range` (the timed stage, so
+/// none on the grid), clear of side roads, and not closer than `BEND_GAP_M` to the previous one.
+pub fn bends(
+    p: &Profile,
+    bends: &[(f64, bool)],
+    range: (f64, f64),
+    side: &[SideRoad],
+    h_ref: f64,
+    ground: impl Fn(f64, f64) -> f64,
+) -> Vec<Sign> {
+    let mut out: Vec<Sign> = Vec::new();
+    let mut last = f64::MIN;
+    for &(start, left) in bends {
+        let s = start - BEND_WARN_M;
+        if s < range.0 || s > range.1 || s - last < BEND_GAP_M {
+            continue;
+        }
+        let i = p.index_at(s);
+        let (le, ln) = p.left(i);
+        let off = p.width[i] / 2.0 + VERGE + 0.8;
+        let (x, y) = (p.east[i] - le * off, p.north[i] - ln * off);
+        if crate::side_roads::on_any(side, x, y, 1.0) {
+            continue;
+        }
+        let t = p.tangent[i];
+        out.push(Sign {
+            kind: if left { SignKind::BendLeft } else { SignKind::BendRight },
+            pos: [x, y, ground(x, y) - h_ref],
+            face: (-t.0, -t.1),
+            label: String::new(),
+        });
+        last = s;
     }
     out
 }
@@ -122,9 +170,12 @@ fn nearest_on(line: &[(f64, f64)], e: f64, n: f64) -> Option<OnLine> {
     best
 }
 
-// The atlas: 768 x 256. The stop face fills [0, 256), the give-way face [256, 512); in [512, 768):
-// the digits along the top (24 x 40 px each), then white, the post's grey and the milestone's red.
-const ATLAS_W: u32 = 768;
+// The atlas: 1280 x 256. The stop face fills [0, 256), the give-way face [256, 512); in [512, 768):
+// the digits along the top (24 x 40 px each), then white, the post's grey and the milestone's red;
+// the bend warnings, left [768, 1024) and right [1024, 1280).
+const ATLAS_W: u32 = 1280;
+const BEND_LEFT_X: f64 = 768.0;
+const BEND_RIGHT_X: f64 = 1024.0;
 const ATLAS_H: u32 = 256;
 const DIGIT_W: u32 = 24;
 const DIGIT_H: u32 = 40;
@@ -206,6 +257,43 @@ fn triangle() -> [(f64, f64); 3] {
     [(0.0, top), (1.0, top), (0.5, top + h)]
 }
 
+/// The warning triangle in a unit square (y down): its point at the top.
+fn warning() -> [(f64, f64); 3] {
+    let h = 3f64.sqrt() / 2.0;
+    let top = (1.0 - h) / 2.0;
+    [(0.5, top), (1.0, top + h), (0.0, top + h)]
+}
+
+/// A thick polyline, `width` px, hard-edged (pixel coordinates).
+fn stroke(img: &mut Image, pts: &[(f64, f64)], width: f64, colour: [u8; 4]) {
+    let r = width / 2.0;
+    for w in pts.windows(2) {
+        let ((x0, y0), (x1, y1)) = (w[0], w[1]);
+        let (dx, dy) = (x1 - x0, y1 - y0);
+        let l2 = (dx * dx + dy * dy).max(1e-12);
+        for y in (y0.min(y1) - r).floor().max(0.0) as u32..=((y0.max(y1) + r).ceil() as u32).min(img.height - 1) {
+            for x in (x0.min(x1) - r).floor().max(0.0) as u32..=((x0.max(x1) + r).ceil() as u32).min(img.width - 1) {
+                let (px, py) = (x as f64 + 0.5, y as f64 + 0.5);
+                let t = (((px - x0) * dx + (py - y0) * dy) / l2).clamp(0.0, 1.0);
+                if (px - x0 - t * dx).hypot(py - y0 - t * dy) <= r {
+                    img.put(x, y, colour);
+                }
+            }
+        }
+    }
+}
+
+/// The bend arrow on a right-bend warning, in its 256 px cell: up, then curving off to the right.
+const BEND_ARROW: [(f64, f64); 6] = [
+    (116.0, 186.0),
+    (116.0, 165.0),
+    (118.0, 153.0),
+    (124.0, 143.0),
+    (134.0, 136.0),
+    (148.0, 132.0),
+];
+const BEND_HEAD: [(f64, f64); 3] = [(142.0, 119.0), (160.0, 130.0), (144.0, 145.0)];
+
 pub fn atlas() -> Image {
     let mut img = Image::new(ATLAS_W, ATLAS_H);
     let c = 128.0;
@@ -213,6 +301,9 @@ pub fn atlas() -> Image {
     let tri = triangle();
     let tri_px = |s: f64| tri.map(|(x, y)| (256.0 + 128.0 + (x - 0.5) * 256.0 * s, 128.0 + (y - 0.5) * 256.0 * s));
     let (t_out, t_in) = (tri_px(1.0), tri_px(0.62));
+    let warn = warning();
+    let warn_px = |s: f64| warn.map(|(x, y)| (128.0 + (x - 0.5) * 256.0 * s, 128.0 + (y - 0.5) * 256.0 * s));
+    let (w_out, w_in) = (warn_px(1.0), warn_px(0.62));
     for y in 0..ATLAS_H {
         for x in 0..ATLAS_W {
             let (fx, fy) = (x as f64 + 0.5, y as f64 + 0.5);
@@ -235,16 +326,34 @@ pub fn atlas() -> Image {
                 } else {
                     GREY
                 }
-            } else if y < 128 {
-                // The digits' cells (drawn below) and the milestone's face.
-                WHITE
-            } else if y < 192 {
-                GREY
+            } else if x < 768 {
+                if y < 128 {
+                    // The digits' cells (drawn below) and the milestone's face.
+                    WHITE
+                } else if y < 192 {
+                    GREY
+                } else {
+                    RED
+                }
             } else {
-                RED
+                // Bend warnings: a red band round a white triangle, point up.
+                let lx = (x % 256) as f64 + 0.5;
+                if inside(&w_in, lx, fy) {
+                    WHITE
+                } else if inside(&w_out, lx, fy) {
+                    RED
+                } else {
+                    GREY
+                }
             };
             img.put(x, y, colour);
         }
+    }
+    // The bend arrows: the right one as drawn, the left one mirrored.
+    for (x0, mirror) in [(BEND_RIGHT_X, false), (BEND_LEFT_X, true)] {
+        let at = |&(x, y): &(f64, f64)| (x0 + if mirror { 256.0 - x } else { x }, y);
+        stroke(&mut img, &BEND_ARROW.iter().map(at).collect::<Vec<_>>(), 10.0, BLACK);
+        stroke(&mut img, &BEND_HEAD.iter().map(at).collect::<Vec<_>>(), 10.0, BLACK);
     }
     // STOP across the octagon's middle: 4 letters of 5 dots and a gap, 8 px a dot.
     text(&mut img, "STOP", 128 - (4 * 6 - 1) * 8 / 2, 128 - 7 * 8 / 2, 8, WHITE);
@@ -271,7 +380,9 @@ pub fn meshes(signs: &[Sign], image: usize) -> Vec<Mesh> {
     miles.style = 1;
     for s in signs {
         match s.kind {
-            SignKind::Stop | SignKind::GiveWay => plate_sign(&mut regulatory, s),
+            SignKind::Stop | SignKind::GiveWay | SignKind::BendLeft | SignKind::BendRight => {
+                plate_sign(&mut regulatory, s)
+            }
             SignKind::Milestone => milestone(&mut miles, s),
         }
     }
@@ -357,6 +468,10 @@ fn plate_sign(m: &mut Mesh, s: &Sign) {
     let behind = [-normal[0], -normal[1], 0.0];
     let corners: Vec<(f64, f64)> = match s.kind {
         SignKind::Stop => octagon(PLATE_M / 2.0).to_vec(),
+        SignKind::BendLeft | SignKind::BendRight => warning()
+            .iter()
+            .map(|&(x, y)| ((x - 0.5) * PLATE_M, (0.5 - y) * PLATE_M))
+            .collect(),
         _ => triangle()
             .iter()
             .map(|&(x, y)| ((x - 0.5) * PLATE_M, (0.5 - y) * PLATE_M))
@@ -365,6 +480,8 @@ fn plate_sign(m: &mut Mesh, s: &Sign) {
     let face_px = |a: f64, u: f64| match s.kind {
         // The atlas's octagon has a 127 px "radius" for the plate's half.
         SignKind::Stop => (128.0 + a / (PLATE_M / 2.0) * 127.0, 128.0 - u / (PLATE_M / 2.0) * 127.0),
+        SignKind::BendLeft => (BEND_LEFT_X + 128.0 + a / PLATE_M * 256.0, 128.0 - u / PLATE_M * 256.0),
+        SignKind::BendRight => (BEND_RIGHT_X + 128.0 + a / PLATE_M * 256.0, 128.0 - u / PLATE_M * 256.0),
         _ => (384.0 + a / PLATE_M * 256.0, 128.0 - u / PLATE_M * 256.0),
     };
     polygon(m, front, across, &corners, face_px, normal);
@@ -484,6 +601,28 @@ mod tests {
     }
 
     #[test]
+    fn bend_warnings_stand_before_the_bend_on_the_right_facing_the_drivers() {
+        let (p, side) = setup();
+        // Hairpins at 250 m (left) and 300 m (too close after the first) on a road running east.
+        let s = bends(
+            &p,
+            &[(250.0, true), (300.0, false)],
+            (60.0, 340.0),
+            &side,
+            100.0,
+            |_, _| 100.0,
+        );
+        assert_eq!(s.len(), 1, "{s:?}");
+        assert_eq!(s[0].kind, SignKind::BendLeft);
+        assert!((s[0].pos[0] - (250.0 - BEND_WARN_M)).abs() < 2.5, "{:?}", s[0].pos);
+        // Driving east, the right is south; the face looks west, back at the drivers.
+        assert!(s[0].pos[1] < -3.0);
+        assert!((s[0].face.0 + 1.0).abs() < 1e-6);
+        // None before the start gate.
+        assert!(bends(&p, &[(100.0, true)], (60.0, 340.0), &side, 100.0, |_, _| 100.0).is_empty());
+    }
+
+    #[test]
     fn the_atlas_draws_the_faces_and_digits() {
         let img = atlas();
         // The T's stem: second letter, middle column, a few rows down.
@@ -493,6 +632,16 @@ mod tests {
         assert_eq!(img.get(128, 20), RED, "the octagon's top");
         assert_eq!(img.get(2, 2), GREY, "outside the octagon");
         assert_eq!(img.get(384, 70), WHITE, "inside the triangle");
+        // The bend arrows: black on the right one where drawn, mirrored on the left.
+        let (ax, ay) = (BEND_ARROW[1].0 as u32, BEND_ARROW[1].1 as u32);
+        assert_eq!(img.get(1024 + ax, ay), BLACK);
+        assert_eq!(img.get(768 + 256 - ax, ay), BLACK);
+        assert_eq!(
+            img.get(1024 + 128, 100),
+            WHITE,
+            "the triangle's inside, above the arrow"
+        );
+        assert_eq!(img.get(1024 + 128, 40), RED, "the band near its point");
         // Digit 1's stem in its cell.
         let x = 512 + DIGIT_W + (DIGIT_W - 20) / 2 + 2 * 4 + 1;
         assert_eq!(img.get(x, (DIGIT_H - 28) / 2 + 12), BLACK);

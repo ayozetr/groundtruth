@@ -20,6 +20,7 @@ The work towards 0.1.
 - Side roads: the first 40 m of every road meeting the stage, off the track.
 - Road signs from OSM: stops and give-ways on the side roads, milestones beside the stage.
 - EVO: a minimap, a menu outline and a card picture for every layout.
+- Bend warnings before hairpins and very tight bends, each way the stage is driven.
 - One direction or both; grid, timing gates, hot-lap start, end walls.
 - A minimum-curvature AI racing line with a speed profile; TV replay cameras.
 - Pace notes: every bend graded from the AI line, read from the start gate.

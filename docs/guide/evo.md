@@ -58,7 +58,8 @@ Under `content\tracks\<id>\`:
   square, north up; `k_multiplier` is the long side of the road's box in metres and the offsets
   centre the short side. Checked by laying Oulton Park Fosters' centreline over the game's own
   minimap.
-- **Signs**: stops and give-ways are the game's own signs, turned to face the way ours do;
+- **Signs**: stops, give-ways and bend warnings are the game's own signs (its German bend
+  warnings, 103-10 and 103-20), turned to face the way ours do;
   milestones are our meshes with the sign atlas as a texture.
 - **Arches**: the game's inflatable arch over each start and finish line, as at its rally events.
 

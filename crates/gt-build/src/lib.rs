@@ -633,7 +633,7 @@ pub fn build(o: &Options, plan: Plan, progress: &mut dyn FnMut(Event)) -> Result
         OrthoSource::None => false,
         OrthoSource::Auto => r.points.iter().all(|p| mdt::in_spain(*p)),
     };
-    let mut images = if use_ortho {
+    let images = if use_ortho {
         drape_orthophotos(&client, &frame, &mut ground, o.ortho_res, &|| o.cancelled(), progress)?
     } else {
         Vec::new()
@@ -786,6 +786,8 @@ pub fn build(o: &Options, plan: Plan, progress: &mut dyn FnMut(Event)) -> Result
         meshes.extend(colliders);
     }
 
+    // Signs from the map (here) and bend warnings (once the ways of driving it are known).
+    let mut signs: Vec<gt_mesh::signs::Sign> = Vec::new();
     if o.barriers {
         // Clear of every gate either layout has: 50 m in from each end and at each finish.
         let (len, run) = (p.length(), gt_track::layout::runoff(p.length()));
@@ -844,26 +846,9 @@ pub fn build(o: &Options, plan: Plan, progress: &mut dyn FnMut(Event)) -> Result
                 (kind, e, n, s.label.unwrap_or_default())
             })
             .collect();
-        let signs = gt_mesh::signs::place(&p, &side, &nodes, h_ref, |e, n| {
+        signs = gt_mesh::signs::place(&p, &side, &nodes, h_ref, |e, n| {
             terrain::ground_height(&p, &idx, e, n, height(e, n))
         });
-        if !signs.is_empty() {
-            meshes.extend(gt_mesh::signs::meshes(&signs, images.len()));
-            images.push(gt_mesh::signs::atlas());
-            props.extend(signs.iter().filter_map(|s| {
-                let kind = match s.kind {
-                    gt_mesh::signs::SignKind::Stop => gt_mesh::props::PropKind::Stop,
-                    gt_mesh::signs::SignKind::GiveWay => gt_mesh::props::PropKind::GiveWay,
-                    gt_mesh::signs::SignKind::Milestone => return None,
-                };
-                Some(gt_mesh::props::Prop {
-                    kind,
-                    pos: [s.pos[0] as f32, s.pos[1] as f32, s.pos[2] as f32],
-                    heading: s.face.1.atan2(s.face.0) as f32,
-                    length: 0.0,
-                })
-            }));
-        }
         let count = |k| signs.iter().filter(|s| s.kind == k).count();
         say!(
             Barriers,
@@ -959,6 +944,49 @@ pub fn build(o: &Options, plan: Plan, progress: &mut dyn FnMut(Event)) -> Result
         for v in &mut track.variants {
             v.ai = gt_track::AiPath::build_with(&v.profile, track.h_ref, false);
         }
+    }
+    if o.barriers {
+        // A warning before every hairpin and very tight bend (grades 1 and 2), each way it's driven.
+        let idx = terrain::StationIndex::new(&track.profile);
+        let before = signs.len();
+        for v in &track.variants {
+            let tight: Vec<(f64, bool)> = gt_track::pacenotes::notes(&v.ai)
+                .iter()
+                .filter(|n| n.grade <= 2)
+                .map(|n| (n.start, n.side == gt_track::pacenotes::Side::Left))
+                .collect();
+            let range = (gt_track::layout::START_GATE_M + 10.0, v.layout.finish_s());
+            signs.extend(gt_mesh::signs::bends(
+                &v.profile,
+                &tight,
+                range,
+                &side,
+                track.h_ref,
+                |e, n| terrain::ground_height(&track.profile, &idx, e, n, height(e, n)),
+            ));
+        }
+        say!(Barriers, "{} bend warnings", signs.len() - before);
+    }
+    if !signs.is_empty() {
+        track.meshes.extend(gt_mesh::signs::meshes(&signs, track.images.len()));
+        track.images.push(gt_mesh::signs::atlas());
+        track.props.extend(signs.iter().filter_map(|s| {
+            use gt_mesh::props::PropKind;
+            use gt_mesh::signs::SignKind;
+            let kind = match s.kind {
+                SignKind::Stop => PropKind::Stop,
+                SignKind::GiveWay => PropKind::GiveWay,
+                SignKind::BendLeft => PropKind::BendLeft,
+                SignKind::BendRight => PropKind::BendRight,
+                SignKind::Milestone => return None,
+            };
+            Some(gt_mesh::props::Prop {
+                kind,
+                pos: [s.pos[0] as f32, s.pos[1] as f32, s.pos[2] as f32],
+                heading: s.face.1.atan2(s.face.0) as f32,
+                length: 0.0,
+            })
+        }));
     }
     let idx = terrain::StationIndex::new(&track.profile);
     let blocked = |e: f64, n: f64| {

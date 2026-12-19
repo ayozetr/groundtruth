@@ -119,6 +119,17 @@ const GIVE_WAY_SIGN: Model = Model {
     length: 0.0,
     height: 3.19,
 };
+// German warnings, as the game ships them: 103-10 a bend to the left, 103-20 to the right.
+const BEND_LEFT_SIGN: Model = Model {
+    mesh: "props\\road_signs\\type_5\\103-10\\301.mesh",
+    length: 0.0,
+    height: 2.93,
+};
+const BEND_RIGHT_SIGN: Model = Model {
+    mesh: "props\\road_signs\\type_5\\103-20\\301.mesh",
+    length: 0.0,
+    height: 2.93,
+};
 const STONE_WALL: Model = Model {
     mesh: "props\\barriers\\stone_wall_2\\stone_wall_2_lod0.mesh",
     length: 4.42,
@@ -180,13 +191,14 @@ fn instances(props: &[gt_mesh::props::Prop]) -> std::collections::BTreeMap<(&'st
                 ];
                 put(&STONE_WALL, mid, along, [p.length / STONE_WALL.length * 1.02, h, 0.6]);
             }
-            PropKind::Stop | PropKind::GiveWay => {
+            PropKind::Stop | PropKind::GiveWay | PropKind::BendLeft | PropKind::BendRight => {
                 // The game's sign faces its local +z: turned so that looks along `heading`.
                 let face = dir[0].atan2(dir[2]).to_degrees();
-                let m = if p.kind == PropKind::Stop {
-                    &STOP_SIGN
-                } else {
-                    &GIVE_WAY_SIGN
+                let m = match p.kind {
+                    PropKind::Stop => &STOP_SIGN,
+                    PropKind::GiveWay => &GIVE_WAY_SIGN,
+                    PropKind::BendLeft => &BEND_LEFT_SIGN,
+                    _ => &BEND_RIGHT_SIGN,
                 };
                 put(m, pos, face, [1.0; 3]);
             }
