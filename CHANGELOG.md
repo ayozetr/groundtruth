@@ -80,6 +80,8 @@ The work towards 0.1.
   each (`/proc` under Proton, `tasklist` on Windows); Steam found in every library (on Windows through the registry too), EVO's mods
   in the real Saved Games folder, installs that leave the old track as it was if the game holds it.
 - Ready-made builds for both from the Release workflow.
+- A map or elevation service that answers with an error page shows as one short line (the page's
+  title), not a screen of HTML.
 - Tests for every crate; the app tested headless as a user would and at four window sizes; CI on
   Linux and Windows that also opens the real app.
 - Downloads cached and checked before caching; bad answers and odd input refused rather than

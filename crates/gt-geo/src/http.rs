@@ -5,6 +5,41 @@ use anyhow::{Context, Result};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+/// A service's answer, short enough for an error message: an HTML page's title (or its text
+/// without the tags), on one line, at most 160 characters.
+fn gist(body: &[u8]) -> String {
+    let text = String::from_utf8_lossy(&body[..body.len().min(64 * 1024)]);
+    let lower = text.to_ascii_lowercase();
+    let title = lower
+        .find("<title>")
+        .and_then(|a| lower[a..].find("</title>").map(|b| &text[a + 7..a + b]));
+    let plain: String = match title {
+        Some(t) if !t.trim().is_empty() => t.to_string(),
+        _ => {
+            let mut out = String::new();
+            let mut tag = false;
+            for c in text.chars() {
+                match c {
+                    '<' => tag = true,
+                    '>' if tag => {
+                        tag = false;
+                        out.push(' ');
+                    }
+                    _ if !tag => out.push(c),
+                    _ => {}
+                }
+            }
+            out
+        }
+    };
+    let one: String = plain.split_whitespace().collect::<Vec<_>>().join(" ");
+    if one.chars().count() > 160 {
+        format!("{}…", one.chars().take(160).collect::<String>())
+    } else {
+        one
+    }
+}
+
 /// Identifies the tool to the public services, as their usage policies ask. No personal data.
 pub const USER_AGENT: &str = concat!(
     "groundtruth/",
@@ -83,12 +118,10 @@ impl Client {
                 write_atomic(&marker, b"")?;
                 return Ok(Fetched::Missing);
             }
-            let text = String::from_utf8_lossy(&body[..body.len().min(300)]).into_owned();
-            anyhow::bail!("GET {url}: HTTP {status}: {text}");
+            anyhow::bail!("GET {url}: HTTP {status}: {}", gist(&body));
         }
         if !valid(&body) {
-            let text = String::from_utf8_lossy(&body[..body.len().min(300)]).into_owned();
-            anyhow::bail!("GET {url}: unexpected answer: {text}");
+            anyhow::bail!("GET {url}: unexpected answer: {}", gist(&body));
         }
         write_atomic(&path, &body)?;
         Ok(Fetched::Body(body))
@@ -185,8 +218,8 @@ impl Client {
                                 }
                             }
                         }
-                        let text = resp.body_mut().read_to_string().unwrap_or_default();
-                        last = format!("{url}: HTTP {status}: {}", text.chars().take(200).collect::<String>());
+                        let text = resp.body_mut().read_to_vec().unwrap_or_default();
+                        last = format!("{url}: HTTP {status}: {}", gist(&text));
                         if ![429, 502, 503, 504].contains(&status) {
                             anyhow::bail!("{last}");
                         }
@@ -229,4 +262,18 @@ pub fn fnv1a(data: &[u8]) -> u64 {
         h = h.wrapping_mul(0x0000_0100_0000_01b3);
     }
     h
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn error_pages_are_cut_to_their_gist() {
+        let page = b"<!DOCTYPE html>\n<html><head><title>504 Gateway Time-out</title></head>\n<body><h1>504</h1></body></html>";
+        assert_eq!(gist(page), "504 Gateway Time-out");
+        assert_eq!(gist(b"<p>rate\n  limited</p>"), "rate limited");
+        assert_eq!(gist(b"plain text"), "plain text");
+        assert!(gist("x ".repeat(400).as_bytes()).chars().count() <= 161);
+    }
 }
