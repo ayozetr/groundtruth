@@ -165,8 +165,8 @@ pub fn confirm_evo(app: &mut App, ctx: &egui::Context) {
         ui.label(theme::heading(t("Instalar en EVO", "Install in EVO"), 20.0));
         ui.add_space(6.0);
         ui.label(t(
-            "EVO solo lista las pistas de sus propias tablas, dentro de su archivo content.kspkg. Para que esta aparezca, Groundtruth añade sus tablas al final de ese archivo (sin tocar nada más) y la pista va a la carpeta de mods. Cierra el juego antes. Verificar los archivos del juego en Steam, o una actualización, lo deja como estaba.",
-            "EVO only lists tracks from its own tables, inside its content.kspkg file. For this one to show, Groundtruth adds its tables at the end of that file (nothing else changes) and puts the track in the mods folder. Close the game first. Verifying the game's files in Steam, or an update, puts it back as it was.",
+            "EVO solo carga pistas desde su propio archivo content.kspkg. Para que esta aparezca y cargue, Groundtruth añade la pista y sus tablas al final de ese archivo, sin tocar nada de lo que ya tiene. Cierra el juego antes. Verificar los archivos del juego en Steam, o una actualización, lo deja como estaba.",
+            "EVO only loads tracks from its own content.kspkg file. For this one to show and load, Groundtruth adds the track and its tables at the end of that file, leaving everything already in it as it was. Close the game first. Verifying the game's files in Steam, or an update, puts it back as it was.",
         ));
         ui.add_space(10.0);
         ui.horizontal(|ui| {

@@ -78,18 +78,21 @@ The game lists tracks from three tables in its own package (`system\tracks.table
 (checked in 0.10.2: a mod that renamed Oulton Park left the menu unchanged). A package in the mods
 folder can add files, not replace the game's.
 
-So installing in EVO **changes the game's `content.kspkg`**, and the app asks first:
+It reads a track's own files from there neither: a track listed that way found none of its spawn
+points and the game stopped. So installing in EVO **changes the game's `content.kspkg`**, and the
+app asks first:
 
-- The three tables, as the game ships them plus every installed Groundtruth track, are written
-  at the end of `content.kspkg`, followed by a copy of its file table in which only those three
-  entries point at the new data. No other byte changes; the original file table stays where it
-  was.
-- `Saved Games\ACE\groundtruth\content_patch.json` keeps the file's length before and after.
-  Each install starts again from the original tables, so tracks are never listed twice; with no
-  Groundtruth track left, the file is cut back to its original length, byte for byte the same.
+- Every file of every installed Groundtruth track, and the three tables (the game's own as shipped
+  plus those tracks), are written at the end of `content.kspkg`, followed by a new file table: the
+  original's entries byte for byte, the three tables pointing at the new data, and entries for the
+  tracks' files and folders, in hash order. Nothing of the game's moves; the original file table
+  stays where it was. A track whose files would land on one of the game's own isn't installed.
+- `Saved Games\ACE\groundtruth` keeps each installed package, its registration and
+  `content_patch.json`, the file's length before and after. Each install starts again from the
+  original, so nothing is listed twice; with no Groundtruth track left, the file is cut back to its
+  original length, byte for byte the same.
 - Steam's "Verify integrity of game files", or a game update, puts the original back; install
-  again afterwards to list the tracks again.
-- The track's own files stay in the mods folder as its package.
+  again afterwards.
 
 Each direction gets a base layout and five events: **A to B**, **Time Attack**, **Hot lap**,
 **Race** and **Hot Stint**, the last two because the game's own tracks all have them.

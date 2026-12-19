@@ -101,9 +101,9 @@ groundtruth inspect tracks/gt_carretera_de_la_esperanza/gt_carretera_de_la_esper
 - **Assetto Corsa**: the track folder goes to `<AC>/content/tracks/<id>`. A folder there is only
   replaced if Groundtruth made it (it carries a `.groundtruth` marker). To remove a track, delete
   that folder.
-- **Assetto Corsa EVO**: `<id>.kspkg` and `<id>.groundtruth.json` go to EVO's mods folder, and
-  the game's track tables inside its `content.kspkg` get every Groundtruth track added (the app
-  asks first; see [EVO](evo.md#in-the-menus) for how, and how it's undone). The mods folder is `Saved Games\ACE\mods` on Windows (wherever Saved Games was moved) and,
+- **Assetto Corsa EVO**: the track and the game's track tables go into its `content.kspkg` (the
+  app asks first; see [EVO](evo.md#in-the-menus) for how, and how it's undone), and the package is
+  kept in `Saved Games\ACE\groundtruth`. The mods folder is `Saved Games\ACE\mods` on Windows (wherever Saved Games was moved) and,
   under Proton, `steamapps/compatdata/3058630/pfx/drive_c/users/steamuser/Saved Games/ACE/mods`.
   To remove a track, delete its two files and install any other track (or delete the registry if
   it was the last one). Close EVO before installing: it keeps its packages open while it runs.

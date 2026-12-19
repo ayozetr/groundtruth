@@ -150,11 +150,12 @@ fn entry(slot: &[u8]) -> Result<Entry> {
     })
 }
 
-/// Replaces files of a package in place without moving anything: from `original_len` (the package
-/// as shipped, its table the 64 MiB before it) the new contents are written, then a copy of the
-/// original table with those files pointing at them. Whatever was after `original_len` (an earlier
-/// patch) goes. Every other byte stays as it was, so truncating to `original_len` undoes it
-/// ([`unpatch`]). Each path must be a file already in the package. Returns the new length.
+/// Replaces and adds files of a package without moving anything already there: from
+/// `original_len` (the package as shipped, its table the 64 MiB before it) the new contents are
+/// written, then a new table: the original's slots, byte for byte, with replaced files pointing at
+/// their new contents, plus slots for new files and any folder above them that wasn't there, all
+/// sorted by hash. Whatever was after `original_len` (an earlier patch) goes. Truncating to
+/// `original_len` undoes it ([`unpatch`]). Returns the new length.
 pub fn patch(path: &Path, original_len: u64, files: &[(String, Vec<u8>)]) -> Result<u64> {
     let mut f = std::fs::OpenOptions::new()
         .read(true)
@@ -171,23 +172,64 @@ pub fn patch(path: &Path, original_len: u64, files: &[(String, Vec<u8>)]) -> Res
     f.seek(SeekFrom::Start(original_len - TABLE_SIZE))?;
     f.read_exact(&mut table)?;
     xor(&mut table);
-    // Each file's slot, found before anything is written.
-    let mut slots = Vec::new();
-    for (p, _) in files {
-        let want = normalize(p).to_lowercase();
-        let k = table
-            .chunks_exact(ENTRY)
-            .take_while(|slot| slot[0] != 0)
-            .position(|slot| entry(slot).is_ok_and(|e| !e.is_dir && e.path.to_lowercase() == want))
-            .with_context(|| format!("{p} isn't a file of {}", path.display()))?;
-        slots.push(k);
+    let mut slots: Vec<[u8; ENTRY]> = table
+        .chunks_exact(ENTRY)
+        .take_while(|slot| slot[0] != 0)
+        .map(|slot| slot.try_into().expect("a slot"))
+        .collect();
+    drop(table);
+    let mut index: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
+    for (k, slot) in slots.iter().enumerate() {
+        index.insert(entry(slot)?.path.to_lowercase(), k);
     }
+    let new_slot = |p: &str, is_dir: bool, encrypted: bool| -> Result<[u8; ENTRY]> {
+        let name = p.to_lowercase();
+        ensure!(
+            !name.is_empty() && name.len() <= MAX_PATH,
+            "package path {p:?} is empty or too long"
+        );
+        let mut slot = [0u8; ENTRY];
+        slot[..name.len()].copy_from_slice(name.as_bytes());
+        slot[228] = is_dir as u8;
+        slot[229] = encrypted as u8;
+        slot[230..232].copy_from_slice(&(name.len() as u16).to_le_bytes());
+        slot[232..240].copy_from_slice(&path_hash(&name).to_le_bytes());
+        Ok(slot)
+    };
+    // Every file's slot (and missing folders'), decided before anything is written.
+    let mut targets = Vec::new();
+    for (p, _) in files {
+        let n = normalize(p);
+        let key = n.to_lowercase();
+        let k = match index.get(&key) {
+            Some(&k) => {
+                ensure!(slots[k][228] == 0, "{p} is a folder in {}", path.display());
+                k
+            }
+            None => {
+                let parts: Vec<&str> = n.split('\\').collect();
+                for d in 1..parts.len() {
+                    let dir = parts[..d].join("\\");
+                    if let std::collections::hash_map::Entry::Vacant(v) = index.entry(dir.to_lowercase()) {
+                        v.insert(slots.len());
+                        slots.push(new_slot(&dir, true, false)?);
+                    }
+                }
+                let encrypted = !key.ends_with(".texturemips");
+                index.insert(key, slots.len());
+                slots.push(new_slot(&n, false, encrypted)?);
+                slots.len() - 1
+            }
+        };
+        targets.push(k);
+    }
+    ensure!(slots.len() <= MAX_ENTRIES, "too many files for {}", path.display());
     f.set_len(original_len)?;
     f.seek(SeekFrom::Start(original_len))?;
     let mut at = original_len;
     let mut w = BufWriter::new(&mut f);
-    for ((_, data), &k) in files.iter().zip(&slots) {
-        let slot = &mut table[k * ENTRY..(k + 1) * ENTRY];
+    for ((_, data), &k) in files.iter().zip(&targets) {
+        let slot = &mut slots[k];
         let mut bytes = data.clone();
         if slot[229] == 1 {
             xor(&mut bytes);
@@ -199,6 +241,11 @@ pub fn patch(path: &Path, original_len: u64, files: &[(String, Vec<u8>)]) -> Res
     }
     let pad = ALIGN - (at % ALIGN);
     w.write_all(&vec![0u8; pad as usize])?;
+    slots.sort_by_key(|slot| u64::from_le_bytes(slot[232..240].try_into().expect("8 bytes")));
+    let mut table = vec![0u8; TABLE_SIZE as usize];
+    for (k, slot) in slots.iter().enumerate() {
+        table[k * ENTRY..(k + 1) * ENTRY].copy_from_slice(slot);
+    }
     xor(&mut table);
     w.write_all(&table)?;
     w.flush()?;
@@ -372,8 +419,27 @@ mod tests {
         let again = patch(&pkg, len, &[("system\\tracks.table".into(), b"v2".to_vec())]).unwrap();
         assert_eq!(again, patched, "same sizes, same length");
         assert_eq!(Reader::open(&pkg).unwrap().read("system\\tracks.table").unwrap(), b"v2");
-        // A path that isn't there leaves the package as it was.
-        assert!(patch(&pkg, len, &[("system\\nope.table".into(), vec![1])]).is_err());
+        // New files go in too, with their folders, the table still in hash order.
+        patch(
+            &pkg,
+            len,
+            &[
+                ("system\\tracks.table".into(), b"v3".to_vec()),
+                ("content\\tracks\\new\\new.scene".into(), b"a scene".to_vec()),
+                ("content\\tracks\\new\\t.texturemips".into(), vec![9u8; 100]),
+            ],
+        )
+        .unwrap();
+        let mut r = Reader::open(&pkg).unwrap();
+        assert_eq!(r.read("content/tracks/new/new.scene").unwrap(), b"a scene");
+        assert_eq!(r.read("content\\tracks\\new\\t.texturemips").unwrap(), vec![9u8; 100]);
+        assert!(r.find("content\\tracks\\new").is_some_and(|e| e.is_dir));
+        assert!(r.find("content\\tracks").is_some_and(|e| e.is_dir));
+        assert!(r.entries().windows(2).all(|w| w[0].hash <= w[1].hash));
+        assert_eq!(r.read("system\\other.table").unwrap(), b"untouched");
+        let again = patch(&pkg, len, &[("system\\tracks.table".into(), b"v2".to_vec())]).unwrap();
+        // A folder can't be replaced, and that leaves the package as it was.
+        assert!(patch(&pkg, len, &[("system".into(), vec![1])]).is_err());
         assert_eq!(std::fs::metadata(&pkg).unwrap().len(), again);
         // Cut back: byte for byte the original; a second cut does nothing.
         assert!(unpatch(&pkg, len, again).unwrap());

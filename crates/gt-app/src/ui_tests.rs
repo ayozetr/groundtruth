@@ -198,7 +198,7 @@ fn the_result_offers_each_install_and_says_when_ac_is_missing() {
     // EVO asks first (it changes the game's content.kspkg); cancelling changes nothing.
     h.get_by_label("Install in EVO…").click();
     h.run();
-    h.get_by_label_contains("adds its tables at the end of that file");
+    h.get_by_label_contains("adds the track and its tables at the end of that file");
     h.get_by_label("Cancel").click();
     h.run();
     assert!(app(&mut h).confirm_evo.is_none() && app(&mut h).install_message.is_none());

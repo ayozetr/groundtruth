@@ -3,16 +3,17 @@
 //! The mods folder is `%USERPROFILE%\Saved Games\ACE\mods`; under Proton that is inside the game's
 //! prefix, `steamapps/compatdata/3058630/pfx/drive_c/users/steamuser/Saved Games/ACE/mods`.
 //!
-//! A package there adds files but can't replace the game's own, and the track list is three tables
-//! of the game's own `content.kspkg` (checked in 0.10.2). So, with the user's say-so, those three
-//! tables are replaced inside `content.kspkg` itself by [`kspkg::patch`]: appended at its end, with
-//! a copy of its file table, nothing else moved. `groundtruth/content_patch.json` beside the mods
-//! folder keeps the lengths to undo it; Steam's file check, or an update, puts the original back.
+//! The game reads neither the track tables nor a track's files from a package there (checked in
+//! 0.10.2: a mod's tables were ignored, and a listed track found none of its spawn points). So, with
+//! the user's say-so, the tables and every file of every installed track go into the game's own
+//! `content.kspkg` by [`kspkg::patch`]: appended at its end with a new file table, nothing of the
+//! game's moved. `Saved Games\ACE\groundtruth` keeps the packages, their registrations and the
+//! lengths to undo it; Steam's file check, or an update, puts the original back.
 
 use crate::kspkg::{self, Reader};
 use crate::schema::Schemas;
 use crate::track::{self, Package, Registration};
-use anyhow::{Context, Result, bail, ensure};
+use anyhow::{Context, Result, ensure};
 use std::path::{Path, PathBuf};
 
 pub const APP_ID: &str = "3058630";
@@ -57,12 +58,14 @@ impl Game {
         self.dir.join("content.kspkg")
     }
 
+    /// Our folder beside the mods folder: installed packages, their registrations, the patch's
+    /// lengths.
+    pub fn store(&self) -> PathBuf {
+        self.mods.parent().unwrap_or(&self.mods).join("groundtruth")
+    }
+
     fn patch_state_path(&self) -> PathBuf {
-        self.mods
-            .parent()
-            .unwrap_or(&self.mods)
-            .join("groundtruth")
-            .join("content_patch.json")
+        self.store().join("content_patch.json")
     }
 
     /// Our patch of `content.kspkg`, if it's still there (the package is the length we left it).
@@ -125,8 +128,9 @@ pub fn write(pkg: &Package, out: &Path) -> Result<(PathBuf, PathBuf)> {
     Ok((kspkg, reg))
 }
 
-/// Copies a written package into the mods folder and rebuilds our registry from every Groundtruth
-/// track there. Only files Groundtruth made are replaced.
+/// Installs a written package: keeps it (and its registration) in our folder beside the mods
+/// folder, then puts every installed Groundtruth track into `content.kspkg` (see the module's
+/// notes). What an earlier version left in the mods folder goes.
 pub fn install(kspkg: &Path, game: &Game) -> Result<PathBuf> {
     let reg_src = kspkg.with_extension(REGISTRATION_EXT);
     let reg: Registration = serde_json::from_str(
@@ -136,38 +140,40 @@ pub fn install(kspkg: &Path, game: &Game) -> Result<PathBuf> {
         kspkg.file_stem().and_then(|s| s.to_str()) == Some(reg.id.as_str()),
         "the package and its registration don't match"
     );
-    std::fs::create_dir_all(&game.mods)?;
-    let dest = game.mods.join(format!("{}.kspkg", reg.id));
-    let dest_reg = game.mods.join(format!("{}.{REGISTRATION_EXT}", reg.id));
-    if dest.exists() && !dest_reg.exists() {
-        bail!("{} is there already and isn't ours; not replacing it", dest.display());
-    }
-    // EVO keeps its packages open while it runs; then nothing can be replaced. Check before
-    // touching anything, so a running game never leaves a half-installed track.
-    for f in [&dest, &game.content()] {
-        if f.exists() {
-            std::fs::OpenOptions::new()
-                .append(true)
-                .open(f)
-                .with_context(|| format!("{} is in use: close Assetto Corsa EVO first", f.display()))?;
-        }
-    }
-    let tmp = game.mods.join(format!(".{}.kspkg.installing", reg.id));
+    // EVO keeps content.kspkg open while it runs: check before touching anything.
+    std::fs::OpenOptions::new()
+        .append(true)
+        .open(game.content())
+        .with_context(|| format!("{} is in use: close Assetto Corsa EVO first", game.content().display()))?;
+    let store = game.store();
+    std::fs::create_dir_all(&store)?;
+    let dest = store.join(format!("{}.kspkg", reg.id));
+    let tmp = store.join(format!(".{}.kspkg.installing", reg.id));
     let placed = std::fs::copy(kspkg, &tmp).and_then(|_| std::fs::rename(&tmp, &dest));
     if let Err(e) = placed {
         let _ = std::fs::remove_file(&tmp);
-        return Err(e).with_context(|| format!("installing {} (is Assetto Corsa EVO running?)", dest.display()));
+        return Err(e).with_context(|| format!("keeping {}", dest.display()));
     }
-    std::fs::copy(&reg_src, &dest_reg)?;
-    rebuild_registry(game)?;
-    Ok(dest)
+    std::fs::copy(&reg_src, store.join(format!("{}.{REGISTRATION_EXT}", reg.id)))?;
+    // Earlier versions put the package in the mods folder, where the game never read it. Only
+    // what has our registration beside it is ours.
+    let old_reg = game.mods.join(format!("{}.{REGISTRATION_EXT}", reg.id));
+    if old_reg.is_file() {
+        let _ = std::fs::remove_file(game.mods.join(format!("{}.kspkg", reg.id)));
+        let _ = std::fs::remove_file(&old_reg);
+    }
+    let _ = std::fs::remove_file(game.mods.join(REGISTRY));
+    rebuild(game)?;
+    Ok(game.content())
 }
 
-/// Puts the game's own track tables plus every registration in the mods folder into
-/// `content.kspkg` (see the module's notes), or takes them out when there are none.
-pub fn rebuild_registry(game: &Game) -> Result<PathBuf> {
+/// Puts the game's own track tables plus every kept Groundtruth track, with all its files, into
+/// `content.kspkg`, always starting from the file as shipped; or takes them out when there are
+/// none.
+pub fn rebuild(game: &Game) -> Result<PathBuf> {
+    let store = game.store();
     let mut regs = Vec::new();
-    for entry in std::fs::read_dir(&game.mods)? {
+    for entry in std::fs::read_dir(&store).into_iter().flatten() {
         let path = entry?.path();
         let name = path
             .file_name()
@@ -175,14 +181,12 @@ pub fn rebuild_registry(game: &Game) -> Result<PathBuf> {
             .unwrap_or_default()
             .to_string();
         if let Some(id) = name.strip_suffix(&format!(".{REGISTRATION_EXT}"))
-            && game.mods.join(format!("{id}.kspkg")).is_file()
+            && store.join(format!("{id}.kspkg")).is_file()
         {
             regs.push(serde_json::from_str::<Registration>(&std::fs::read_to_string(&path)?)?);
         }
     }
     regs.sort_by(|a, b| a.id.cmp(&b.id));
-    // The old registry package did nothing; it goes.
-    let _ = std::fs::remove_file(game.mods.join(REGISTRY));
     let content = game.content();
     let state = game.patch_state();
     let original_len = match state {
@@ -204,8 +208,26 @@ pub fn rebuild_registry(game: &Game) -> Result<PathBuf> {
         original.read("system\\track_containers.table")?,
         original.read("system\\track_layouts.table")?,
     ];
+    let mut files = track::registry(&schemas, [&tables[0], &tables[1], &tables[2]], &regs)?;
+    for reg in &regs {
+        let mut pkg = Reader::open(&store.join(format!("{}.kspkg", reg.id)))?;
+        let paths: Vec<String> = pkg
+            .entries()
+            .iter()
+            .filter(|e| !e.is_dir)
+            .map(|e| e.path.clone())
+            .collect();
+        for p in paths {
+            // Never over one of the game's own files.
+            ensure!(
+                original.find(&p).is_none(),
+                "{p}, of {}, is one of the game's own files; not installing over it",
+                reg.id
+            );
+            files.push((p.clone(), pkg.read(&p)?));
+        }
+    }
     drop(original);
-    let files = track::registry(&schemas, [&tables[0], &tables[1], &tables[2]], &regs)?;
     let patched_len = kspkg::patch(&content, original_len, &files)?;
     let path = game.patch_state_path();
     std::fs::create_dir_all(path.parent().expect("a folder"))?;
@@ -219,8 +241,8 @@ pub fn rebuild_registry(game: &Game) -> Result<PathBuf> {
     Ok(content)
 }
 
-/// Takes our tables out of `content.kspkg` again (the tracks' own packages stay in the mods
-/// folder, unlisted). Returns whether there was anything to undo.
+/// Takes every Groundtruth track out of `content.kspkg` again (they stay kept, to install again).
+/// Returns whether there was anything to undo.
 pub fn unpatch(game: &Game) -> Result<bool> {
     let Some(s) = game.patch_state() else { return Ok(false) };
     let cut = kspkg::unpatch(&game.content(), s.original_len, s.patched_len)?;
@@ -267,9 +289,17 @@ mod tests {
             serde_json::to_string(&reg).unwrap(),
         )
         .unwrap();
+        // No game here (no content.kspkg): it fails, and someone else's package stays.
         assert!(install(&built.join("gt_x.kspkg"), &game).is_err());
         assert_eq!(std::fs::read(game.mods.join("gt_x.kspkg")).unwrap(), b"theirs");
         assert_eq!(std::fs::read_dir(&game.mods).unwrap().count(), 1);
+        // A package of ours from an earlier version (its registration beside it) is cleared.
+        std::fs::create_dir_all(&game.dir).unwrap();
+        std::fs::write(game.content(), b"x").unwrap();
+        std::fs::write(game.mods.join("gt_x.groundtruth.json"), b"{}").unwrap();
+        let _ = install(&built.join("gt_x.kspkg"), &game);
+        assert!(!game.mods.join("gt_x.kspkg").exists());
+        assert!(game.store().join("gt_x.kspkg").exists());
         std::fs::remove_dir_all(&root).unwrap();
     }
 

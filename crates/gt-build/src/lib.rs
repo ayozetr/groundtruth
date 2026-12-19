@@ -1081,11 +1081,10 @@ pub fn build(o: &Options, plan: Plan, progress: &mut dyn FnMut(Event)) -> Result
                 );
                 if o.install_evo {
                     let dest = gt_evo::game::install(&kspkg, &game)?;
-                    say!(Evo, "installed in {}", dest.display());
                     say!(
                         Evo,
-                        "listed in the game's own track tables, added at the end of {} (Steam's file check undoes it)",
-                        game.content().display()
+                        "installed: the track and its tables added at the end of {} (Steam's file check undoes it)",
+                        dest.display()
                     );
                 }
             }
