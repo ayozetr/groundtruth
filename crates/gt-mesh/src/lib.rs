@@ -17,6 +17,7 @@ pub mod profile;
 pub mod props;
 pub mod road;
 pub mod side_roads;
+pub mod sidewalks;
 pub mod signs;
 pub mod surface;
 pub mod terrain;

@@ -311,6 +311,29 @@ pub fn road_width(w: &Way) -> f64 {
     }
 }
 
+/// Which sides of a way (left, right, as it is drawn) have a footway: OSM's `sidewalk` (`both`,
+/// `left`, `right`, `yes` for both) and `sidewalk:left`, `:right`, `:both`. A footway mapped as a
+/// way of its own (`separate`) still runs beside the road.
+pub fn road_sidewalks(w: &Way) -> (bool, bool) {
+    let yes = |v: Option<&str>| matches!(v, Some("yes" | "separate"));
+    let (mut l, mut r) = match w.tag("sidewalk") {
+        Some("both" | "yes" | "separate") => (true, true),
+        Some("left") => (true, false),
+        Some("right") => (false, true),
+        _ => (false, false),
+    };
+    if let Some(b) = w.tag("sidewalk:both") {
+        (l, r) = (yes(Some(b)), yes(Some(b)));
+    }
+    if let Some(v) = w.tag("sidewalk:left") {
+        l = yes(Some(v));
+    }
+    if let Some(v) = w.tag("sidewalk:right") {
+        r = yes(Some(v));
+    }
+    (l, r)
+}
+
 /// What carries a way: OSM's `bridge` (any value but `no`) or `tunnel` (any but `no`; a
 /// `building_passage` is a tunnel too, short).
 pub fn road_structure(w: &Way) -> Structure {
@@ -821,6 +844,23 @@ pub fn build(o: &Options, plan: Plan, progress: &mut dyn FnMut(Event)) -> Result
     say!(Geometry, "road lines: {} stretches painted", lines.len());
     meshes.extend(lines);
 
+    // Footways with kerbs where the map has them, turned to the stage's direction.
+    let walk_tags: Vec<(bool, bool)> = r
+        .segment_way
+        .iter()
+        .zip(&r.segment_forward)
+        .map(|(&wi, &fwd)| {
+            let (l, rt) = road_sidewalks(&data.ways[wi]);
+            if fwd { (l, rt) } else { (rt, l) }
+        })
+        .collect();
+    let walks = gt_mesh::sidewalks::stations(&p, &walk_tags, |e, n| gt_mesh::side_roads::on_any(&side, e, n, 0.5));
+    let footways = gt_mesh::sidewalks::sidewalk_meshes(&p, h_ref, &walks);
+    if !footways.is_empty() {
+        say!(Geometry, "{} footways with kerbs", footways.len());
+    }
+    meshes.extend(footways);
+
     // Where cameras mustn't stand: building footprints, and trunks.
     let mut obstacles: Vec<Vec<(f64, f64)>> = Vec::new();
     let mut trunks: Vec<(f64, f64)> = Vec::new();
@@ -1163,9 +1203,11 @@ pub fn build(o: &Options, plan: Plan, progress: &mut dyn FnMut(Event)) -> Result
             &p,
             h_ref,
             |side, s| {
+                let i = p.index_at(s);
                 rails[usize::from(side < 0.0)]
                     .iter()
                     .any(|r| s >= r.0 - 4.0 && s <= r.1 + 4.0)
+                    || if side > 0.0 { walks[i].0 } else { walks[i].1 }
             },
             &junctions,
         );
@@ -1373,6 +1415,13 @@ mod tests {
             Structure::Tunnel
         );
         assert_eq!(road_structure(&way(&[("layer", "1")])), Structure::Ground);
+        assert_eq!(road_sidewalks(&way(&[("sidewalk", "right")])), (false, true));
+        assert_eq!(
+            road_sidewalks(&way(&[("sidewalk", "both"), ("sidewalk:left", "no")])),
+            (false, true)
+        );
+        assert_eq!(road_sidewalks(&way(&[("sidewalk:both", "separate")])), (true, true));
+        assert_eq!(road_sidewalks(&way(&[("sidewalk", "no")])), (false, false));
         assert_eq!(road_marks(&way(&[("highway", "primary")])), Default::default());
     }
 

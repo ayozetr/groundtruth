@@ -69,6 +69,11 @@ climb over the hill).
   fall through. Under a bridge the valley is left as the model has it; ground that would rise into
   the deck is still held down. Over a tunnel the ground can't have a hole (it is a heightfield), so
   the road goes through an open cutting.
+- **Footways**: where OSM maps a `sidewalk` (or `sidewalk:left`, `:right`, `:both`; `separate`
+  counts, the footway is still beside the road), a raised kerb 12 cm high at the carriageway's edge
+  and a 1.8 m footway on it, concrete and solid, on the side the tags say (turned to the stage's
+  direction when it drives the way against its drawing). They stop at junctions and on bridges;
+  stretches under 15 m are left out. OSM's `kerb` nodes mark crossings and aren't used.
 - **Bridges**: a concrete deck 1.2 m deep with a 0.9 m parapet each side, 1 m outside the
   carriageway (a footway instead of the verge), and square piers about every 30 m down to the valley
   floor where it is more than 2 m below the deck. Seen and solid; no guardrails on a bridge.

@@ -12,6 +12,9 @@ pub struct Route {
     pub points: Vec<LatLon>,
     /// `segment_way[i]` is the index in `RoadData::ways` of the way between `points[i]` and `points[i + 1]`.
     pub segment_way: Vec<usize>,
+    /// Whether segment `i` runs the way its way is drawn (OSM's `left` and `right` are the drawn
+    /// direction's).
+    pub segment_forward: Vec<bool>,
 }
 
 /// Small roads cost more, so the route keeps to the road a driver would take when two are about as
@@ -64,6 +67,8 @@ struct Edge {
     to: i64,
     cost: f64,
     way: usize,
+    /// Along the way as drawn.
+    forward: bool,
 }
 
 #[derive(PartialEq)]
@@ -214,10 +219,20 @@ fn plan_with(data: &RoadData, waypoints: &[LatLon], max_snap_m: f64, one_way: bo
         let ((ea, na), (eb, nb)) = (at(&a), at(&b));
         let cost = ((ea - eb).powi(2) + (na - nb).powi(2)).sqrt() * k;
         if dir != Dir::Backward {
-            graph.entry(a).or_default().push(Edge { to: b, cost, way });
+            graph.entry(a).or_default().push(Edge {
+                to: b,
+                cost,
+                way,
+                forward: true,
+            });
         }
         if dir != Dir::Forward {
-            graph.entry(b).or_default().push(Edge { to: a, cost, way });
+            graph.entry(b).or_default().push(Edge {
+                to: a,
+                cost,
+                way,
+                forward: false,
+            });
         }
     };
     for (si, &(a, b, way, k, dir)) in segments.iter().enumerate() {
@@ -252,13 +267,15 @@ fn plan_with(data: &RoadData, waypoints: &[LatLon], max_snap_m: f64, one_way: bo
             .iter()
             .map(|n| extra.get(n).copied().unwrap_or_else(|| data.nodes[n]))
             .collect(),
-        segment_way: ways,
+        segment_way: ways.iter().map(|w| w.0).collect(),
+        segment_forward: ways.iter().map(|w| w.1).collect(),
     })
 }
 
-fn shortest(graph: &HashMap<i64, Vec<Edge>>, from: i64, to: i64) -> Option<(Vec<i64>, Vec<usize>)> {
+/// The cheapest path from `from` to `to`: its nodes, and each step's way and whether it runs along it.
+fn shortest(graph: &HashMap<i64, Vec<Edge>>, from: i64, to: i64) -> Option<(Vec<i64>, Vec<(usize, bool)>)> {
     let mut dist: HashMap<i64, f64> = HashMap::from([(from, 0.0)]);
-    let mut prev: HashMap<i64, (i64, usize)> = HashMap::new();
+    let mut prev: HashMap<i64, (i64, (usize, bool))> = HashMap::new();
     let mut heap = BinaryHeap::from([Item(0.0, from)]);
     while let Some(Item(d, u)) = heap.pop() {
         if u == to {
@@ -272,7 +289,7 @@ fn shortest(graph: &HashMap<i64, Vec<Edge>>, from: i64, to: i64) -> Option<(Vec<
             let nd = d + e.cost;
             if dist.get(&e.to).is_none_or(|&old| nd < old) {
                 dist.insert(e.to, nd);
-                prev.insert(e.to, (u, e.way));
+                prev.insert(e.to, (u, (e.way, e.forward)));
                 heap.push(Item(nd, e.to));
             }
         }
@@ -325,6 +342,10 @@ mod tests {
         let r = plan(&d, &[LatLon::new(28.0, -16.0), LatLon::new(28.001, -15.999)], 50.0).unwrap();
         assert_eq!(r.points.len(), 3);
         assert_eq!(r.segment_way, vec![1, 1]);
+        assert_eq!(r.segment_forward, vec![true, true]);
+        // Backwards along the same way.
+        let back = plan(&d, &[LatLon::new(28.001, -15.999), LatLon::new(28.0, -16.0)], 50.0).unwrap();
+        assert_eq!(back.segment_forward, vec![false, false]);
     }
 
     #[test]
