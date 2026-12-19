@@ -2,6 +2,12 @@
 //!
 //! The mods folder is `%USERPROFILE%\Saved Games\ACE\mods`; under Proton that is inside the game's
 //! prefix, `steamapps/compatdata/3058630/pfx/drive_c/users/steamuser/Saved Games/ACE/mods`.
+//!
+//! A package there adds files but can't replace the game's own, and the track list is three tables
+//! of the game's own `content.kspkg` (checked in 0.10.2). So, with the user's say-so, those three
+//! tables are replaced inside `content.kspkg` itself by [`kspkg::patch`]: appended at its end, with
+//! a copy of its file table, nothing else moved. `groundtruth/content_patch.json` beside the mods
+//! folder keeps the lengths to undo it; Steam's file check, or an update, puts the original back.
 
 use crate::kspkg::{self, Reader};
 use crate::schema::Schemas;
@@ -10,8 +16,14 @@ use anyhow::{Context, Result, bail, ensure};
 use std::path::{Path, PathBuf};
 
 pub const APP_ID: &str = "3058630";
-/// Our registry package: the game's track tables with every Groundtruth track added.
+/// Our old registry package in the mods folder (the game never read it); removed when found.
 pub const REGISTRY: &str = "groundtruth_tracks_registry.kspkg";
+/// Where the game's `content.kspkg` was before our tables went into it, and after.
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct PatchState {
+    pub original_len: u64,
+    pub patched_len: u64,
+}
 /// Beside each package, what the registry needs of it.
 pub const REGISTRATION_EXT: &str = "groundtruth.json";
 
@@ -43,6 +55,21 @@ impl Game {
 
     pub fn content(&self) -> PathBuf {
         self.dir.join("content.kspkg")
+    }
+
+    fn patch_state_path(&self) -> PathBuf {
+        self.mods
+            .parent()
+            .unwrap_or(&self.mods)
+            .join("groundtruth")
+            .join("content_patch.json")
+    }
+
+    /// Our patch of `content.kspkg`, if it's still there (the package is the length we left it).
+    pub fn patch_state(&self) -> Option<PatchState> {
+        let s: PatchState = serde_json::from_slice(&std::fs::read(self.patch_state_path()).ok()?).ok()?;
+        let len = std::fs::metadata(self.content()).ok()?.len();
+        (len == s.patched_len).then_some(s)
     }
 }
 
@@ -117,7 +144,7 @@ pub fn install(kspkg: &Path, game: &Game) -> Result<PathBuf> {
     }
     // EVO keeps its packages open while it runs; then nothing can be replaced. Check before
     // touching anything, so a running game never leaves a half-installed track.
-    for f in [&dest, &game.mods.join(REGISTRY)] {
+    for f in [&dest, &game.content()] {
         if f.exists() {
             std::fs::OpenOptions::new()
                 .append(true)
@@ -136,7 +163,8 @@ pub fn install(kspkg: &Path, game: &Game) -> Result<PathBuf> {
     Ok(dest)
 }
 
-/// The registry package from the game's own tables plus every registration in the mods folder.
+/// Puts the game's own track tables plus every registration in the mods folder into
+/// `content.kspkg` (see the module's notes), or takes them out when there are none.
 pub fn rebuild_registry(game: &Game) -> Result<PathBuf> {
     let mut regs = Vec::new();
     for entry in std::fs::read_dir(&game.mods)? {
@@ -153,25 +181,51 @@ pub fn rebuild_registry(game: &Game) -> Result<PathBuf> {
         }
     }
     regs.sort_by(|a, b| a.id.cmp(&b.id));
-    let out = game.mods.join(REGISTRY);
+    // The old registry package did nothing; it goes.
+    let _ = std::fs::remove_file(game.mods.join(REGISTRY));
+    let content = game.content();
+    let state = game.patch_state();
+    let original_len = match state {
+        Some(s) => s.original_len,
+        None => std::fs::metadata(&content)?.len(),
+    };
     if regs.is_empty() {
-        let _ = std::fs::remove_file(&out);
-        return Ok(out);
+        if let Some(s) = state {
+            kspkg::unpatch(&content, s.original_len, s.patched_len)?;
+        }
+        let _ = std::fs::remove_file(game.patch_state_path());
+        return Ok(content);
     }
     let schemas = Schemas::from_program(&game.schemas)?;
-    let mut content = Reader::open(&game.content())?;
+    // Always from the game's own tables, as shipped.
+    let mut original = Reader::open_at(&content, original_len)?;
     let tables = [
-        content.read("system\\tracks.table")?,
-        content.read("system\\track_containers.table")?,
-        content.read("system\\track_layouts.table")?,
+        original.read("system\\tracks.table")?,
+        original.read("system\\track_containers.table")?,
+        original.read("system\\track_layouts.table")?,
     ];
+    drop(original);
     let files = track::registry(&schemas, [&tables[0], &tables[1], &tables[2]], &regs)?;
-    let mut w = kspkg::Writer::new();
-    for (p, d) in files {
-        w.add(&p, d)?;
-    }
-    w.write(&out)?;
-    Ok(out)
+    let patched_len = kspkg::patch(&content, original_len, &files)?;
+    let path = game.patch_state_path();
+    std::fs::create_dir_all(path.parent().expect("a folder"))?;
+    std::fs::write(
+        &path,
+        serde_json::to_vec_pretty(&PatchState {
+            original_len,
+            patched_len,
+        })?,
+    )?;
+    Ok(content)
+}
+
+/// Takes our tables out of `content.kspkg` again (the tracks' own packages stay in the mods
+/// folder, unlisted). Returns whether there was anything to undo.
+pub fn unpatch(game: &Game) -> Result<bool> {
+    let Some(s) = game.patch_state() else { return Ok(false) };
+    let cut = kspkg::unpatch(&game.content(), s.original_len, s.patched_len)?;
+    let _ = std::fs::remove_file(game.patch_state_path());
+    Ok(cut)
 }
 
 #[cfg(test)]

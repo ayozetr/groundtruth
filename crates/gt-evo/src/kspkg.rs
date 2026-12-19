@@ -64,9 +64,21 @@ pub struct Reader {
 
 impl Reader {
     pub fn open(path: &Path) -> Result<Self> {
+        let len = std::fs::metadata(path)
+            .with_context(|| format!("opening {}", path.display()))?
+            .len();
+        Self::open_at(path, len)
+    }
+
+    /// The package as it was when it ended at `len`: its table is the 64 MiB before that. (A
+    /// package patched by [`patch`] keeps its old table there.)
+    pub fn open_at(path: &Path, len: u64) -> Result<Self> {
         let mut file = File::open(path).with_context(|| format!("opening {}", path.display()))?;
-        let len = file.metadata()?.len();
-        ensure!(len >= TABLE_SIZE, "{} is too small to be a package", path.display());
+        ensure!(
+            len >= TABLE_SIZE && len <= file.metadata()?.len(),
+            "{} is too small to be a package",
+            path.display()
+        );
         file.seek(SeekFrom::Start(len - TABLE_SIZE))?;
         // Read the table a block at a time and stop at the first empty slot.
         let mut entries = Vec::new();
@@ -136,6 +148,79 @@ fn entry(slot: &[u8]) -> Result<Entry> {
         size: word(240),
         offset: word(248),
     })
+}
+
+/// Replaces files of a package in place without moving anything: from `original_len` (the package
+/// as shipped, its table the 64 MiB before it) the new contents are written, then a copy of the
+/// original table with those files pointing at them. Whatever was after `original_len` (an earlier
+/// patch) goes. Every other byte stays as it was, so truncating to `original_len` undoes it
+/// ([`unpatch`]). Each path must be a file already in the package. Returns the new length.
+pub fn patch(path: &Path, original_len: u64, files: &[(String, Vec<u8>)]) -> Result<u64> {
+    let mut f = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(path)
+        .with_context(|| format!("opening {} to write (is the game running?)", path.display()))?;
+    let len = f.metadata()?.len();
+    ensure!(
+        original_len >= TABLE_SIZE && original_len <= len,
+        "{} is shorter than it was ({len} < {original_len}): not patching it",
+        path.display()
+    );
+    let mut table = vec![0u8; TABLE_SIZE as usize];
+    f.seek(SeekFrom::Start(original_len - TABLE_SIZE))?;
+    f.read_exact(&mut table)?;
+    xor(&mut table);
+    // Each file's slot, found before anything is written.
+    let mut slots = Vec::new();
+    for (p, _) in files {
+        let want = normalize(p).to_lowercase();
+        let k = table
+            .chunks_exact(ENTRY)
+            .take_while(|slot| slot[0] != 0)
+            .position(|slot| entry(slot).is_ok_and(|e| !e.is_dir && e.path.to_lowercase() == want))
+            .with_context(|| format!("{p} isn't a file of {}", path.display()))?;
+        slots.push(k);
+    }
+    f.set_len(original_len)?;
+    f.seek(SeekFrom::Start(original_len))?;
+    let mut at = original_len;
+    let mut w = BufWriter::new(&mut f);
+    for ((_, data), &k) in files.iter().zip(&slots) {
+        let slot = &mut table[k * ENTRY..(k + 1) * ENTRY];
+        let mut bytes = data.clone();
+        if slot[229] == 1 {
+            xor(&mut bytes);
+        }
+        w.write_all(&bytes)?;
+        slot[240..248].copy_from_slice(&(data.len() as u64).to_le_bytes());
+        slot[248..256].copy_from_slice(&at.to_le_bytes());
+        at += data.len() as u64;
+    }
+    let pad = ALIGN - (at % ALIGN);
+    w.write_all(&vec![0u8; pad as usize])?;
+    xor(&mut table);
+    w.write_all(&table)?;
+    w.flush()?;
+    drop(w);
+    f.sync_all()?;
+    Ok(at + pad + TABLE_SIZE)
+}
+
+/// Undoes [`patch`]: back to `original_len`, if the package is still `patched_len` long (a
+/// package of another length was replaced since, by an update, and is left alone). Returns
+/// whether it was cut.
+pub fn unpatch(path: &Path, original_len: u64, patched_len: u64) -> Result<bool> {
+    let f = std::fs::OpenOptions::new()
+        .write(true)
+        .open(path)
+        .with_context(|| format!("opening {} to write (is the game running?)", path.display()))?;
+    if f.metadata()?.len() != patched_len || original_len >= patched_len {
+        return Ok(false);
+    }
+    f.set_len(original_len)?;
+    f.sync_all()?;
+    Ok(true)
 }
 
 /// A package being put together in memory, then written out.
@@ -250,6 +335,51 @@ mod tests {
             h = h.wrapping_mul(0x100_0000_01B3);
         }
         assert_eq!(path_hash("A"), h);
+    }
+
+    #[test]
+    fn a_patch_replaces_files_and_cutting_it_off_restores_the_package() {
+        let dir = std::env::temp_dir().join(format!("gt-kspkg-patch-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let pkg = dir.join("content.kspkg");
+        let mut w = Writer::new();
+        w.add("system\\tracks.table", b"official tracks".to_vec()).unwrap();
+        w.add("system\\other.table", b"untouched".to_vec()).unwrap();
+        w.add("content\\a.texturemips", vec![7u8; 3000]).unwrap();
+        w.write(&pkg).unwrap();
+        let original = std::fs::read(&pkg).unwrap();
+        let len = original.len() as u64;
+        let patched = patch(
+            &pkg,
+            len,
+            &[("system/tracks.table".into(), b"ours and theirs".to_vec())],
+        )
+        .unwrap();
+        assert_eq!(std::fs::metadata(&pkg).unwrap().len(), patched);
+        let mut r = Reader::open(&pkg).unwrap();
+        assert_eq!(r.read("system\\tracks.table").unwrap(), b"ours and theirs");
+        assert_eq!(r.read("system\\other.table").unwrap(), b"untouched");
+        assert_eq!(r.read("content\\a.texturemips").unwrap(), vec![7u8; 3000]);
+        // The original is still readable where it ended.
+        assert_eq!(
+            Reader::open_at(&pkg, len)
+                .unwrap()
+                .read("system\\tracks.table")
+                .unwrap(),
+            b"official tracks"
+        );
+        // Patching again starts from the original, not on top of the last patch.
+        let again = patch(&pkg, len, &[("system\\tracks.table".into(), b"v2".to_vec())]).unwrap();
+        assert_eq!(again, patched, "same sizes, same length");
+        assert_eq!(Reader::open(&pkg).unwrap().read("system\\tracks.table").unwrap(), b"v2");
+        // A path that isn't there leaves the package as it was.
+        assert!(patch(&pkg, len, &[("system\\nope.table".into(), vec![1])]).is_err());
+        assert_eq!(std::fs::metadata(&pkg).unwrap().len(), again);
+        // Cut back: byte for byte the original; a second cut does nothing.
+        assert!(unpatch(&pkg, len, again).unwrap());
+        assert_eq!(std::fs::read(&pkg).unwrap(), original);
+        assert!(!unpatch(&pkg, len, again).unwrap());
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

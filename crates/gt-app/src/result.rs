@@ -78,12 +78,9 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                     let kspkg = folder.with_extension("kspkg");
                     if let Some(game) = app.evo.clone()
                         && kspkg.is_file()
-                        && theme::primary(ui, t("Instalar en EVO", "Install in EVO"), true).clicked()
+                        && theme::primary(ui, t("Instalar en EVO…", "Install in EVO…"), true).clicked()
                     {
-                        app.install_message = Some(match gt_evo::game::install(&kspkg, &game) {
-                            Ok(dest) => format!("{} {}", t("Instalada en", "Installed in"), dest.display()),
-                            Err(e) => format!("{} {e:#}", t("No se pudo instalar:", "It couldn't be installed:")),
-                        });
+                        app.confirm_evo = Some((kspkg, game));
                     }
                     if theme::secondary(ui, t("Abrir la carpeta", "Open the folder")).clicked() {
                         crate::library::open_path(folder);
@@ -133,6 +130,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                 .size(15.0),
             );
         });
+    confirm_evo(app, ui.ctx());
 }
 
 /// Installs `track` in `ac`; says what happened, and whether it worked.
@@ -153,5 +151,38 @@ fn install(track: &Path, ac: Option<PathBuf>) -> (String, bool) {
             format!("{} {e:#}", t("No se pudo instalar:", "It couldn't be installed:")),
             false,
         ),
+    }
+}
+
+/// Before an EVO install: it changes one of the game's own files, so the user says yes first.
+pub fn confirm_evo(app: &mut App, ctx: &egui::Context) {
+    let Some((kspkg, game)) = app.confirm_evo.clone() else {
+        return;
+    };
+    let mut close = false;
+    egui::Modal::new(egui::Id::unique("confirm-evo")).show(ctx, |ui| {
+        ui.set_max_width(460.0);
+        ui.label(theme::heading(t("Instalar en EVO", "Install in EVO"), 20.0));
+        ui.add_space(6.0);
+        ui.label(t(
+            "EVO solo lista las pistas de sus propias tablas, dentro de su archivo content.kspkg. Para que esta aparezca, Groundtruth añade sus tablas al final de ese archivo (sin tocar nada más) y la pista va a la carpeta de mods. Cierra el juego antes. Verificar los archivos del juego en Steam, o una actualización, lo deja como estaba.",
+            "EVO only lists tracks from its own tables, inside its content.kspkg file. For this one to show, Groundtruth adds its tables at the end of that file (nothing else changes) and puts the track in the mods folder. Close the game first. Verifying the game's files in Steam, or an update, puts it back as it was.",
+        ));
+        ui.add_space(10.0);
+        ui.horizontal(|ui| {
+            if theme::primary(ui, t("Instalar", "Install"), true).clicked() {
+                app.install_message = Some(match gt_evo::game::install(&kspkg, &game) {
+                    Ok(dest) => format!("{} {}", t("Instalada en", "Installed in"), dest.display()),
+                    Err(e) => format!("{} {e:#}", t("No se pudo instalar:", "It couldn't be installed:")),
+                });
+                close = true;
+            }
+            if theme::secondary(ui, t("Cancelar", "Cancel")).clicked() {
+                close = true;
+            }
+        });
+    });
+    if close {
+        app.confirm_evo = None;
     }
 }

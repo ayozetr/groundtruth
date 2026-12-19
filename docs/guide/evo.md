@@ -73,21 +73,26 @@ wear and bumps), `side` and `side_unsealed` for side roads (not valid track), `g
 
 ## In the menus
 
-> **Not working in EVO 0.10.2 (checked 2026-12-19).** The game doesn't take tables from mod
-> packages: a registry that renamed Oulton Park left its name unchanged in the track selection,
-> so our tracks aren't listed. Mods can add new files (cars use that), not replace the game's own.
-> What's below is how the registry is built; until the game reads it, an EVO package can't be
-> picked in the menus.
-
 The game lists tracks from three tables in its own package (`system\tracks.table`,
-`track_containers.table`, `track_layouts.table`). `groundtruth_tracks_registry.kspkg` is those
-tables with every installed Groundtruth track added, rebuilt from the `<id>.groundtruth.json` beside
-each package at every install. Each direction gets a base layout and five events: **A to B**,
-**Time Attack**, **Hot lap**, **Race** and **Hot Stint**, the last two because the game's own
-tracks all have them and its single-player lists look for them.
+`track_containers.table`, `track_layouts.table`), and it **doesn't take them from mod packages**
+(checked in 0.10.2: a mod that renamed Oulton Park left the menu unchanged). A package in the mods
+folder can add files, not replace the game's.
 
-Another tool that also adds tracks this way would have its own registry; whichever the game reads
-last lists its tracks.
+So installing in EVO **changes the game's `content.kspkg`**, and the app asks first:
+
+- The three tables, as the game ships them plus every installed Groundtruth track, are written
+  at the end of `content.kspkg`, followed by a copy of its file table in which only those three
+  entries point at the new data. No other byte changes; the original file table stays where it
+  was.
+- `Saved Games\ACE\groundtruth\content_patch.json` keeps the file's length before and after.
+  Each install starts again from the original tables, so tracks are never listed twice; with no
+  Groundtruth track left, the file is cut back to its original length, byte for byte the same.
+- Steam's "Verify integrity of game files", or a game update, puts the original back; install
+  again afterwards to list the tracks again.
+- The track's own files stay in the mods folder as its package.
+
+Each direction gets a base layout and five events: **A to B**, **Time Attack**, **Hot lap**,
+**Race** and **Hot Stint**, the last two because the game's own tracks all have them.
 
 ## Install
 

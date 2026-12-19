@@ -91,6 +91,8 @@ pub struct App {
     pub prefs: Prefs,
     /// A stage the user asked to delete, waiting for them to confirm.
     pub confirm_delete: Option<Stage>,
+    /// An EVO install waiting for the user to accept that it changes the game's content.kspkg.
+    pub confirm_evo: Option<(PathBuf, Arc<gt_evo::game::Game>)>,
     /// Whether routes are planned (see `Env::plan`).
     plans: bool,
     /// The paste-a-code window, when open: what's typed, and why the last try failed.
@@ -154,6 +156,7 @@ impl App {
             plans: env.plan,
             prefs,
             confirm_delete: None,
+            confirm_evo: None,
             import: None,
             copied_at: None,
             search: Default::default(),
