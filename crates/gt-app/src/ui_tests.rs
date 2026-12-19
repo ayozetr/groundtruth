@@ -161,8 +161,9 @@ fn installed_tracks_are_listed_and_removed_after_a_yes() {
     // Nothing goes before the yes.
     assert!(track.is_dir());
     h.get_by_label("Yes, remove").click();
-    for _ in 0..50 {
-        h.run();
+    // The spinner repaints while the thread works: step, don't wait to settle.
+    for _ in 0..100 {
+        h.step();
         if app(&mut h).installed.working.is_none() {
             break;
         }
