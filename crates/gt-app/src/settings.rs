@@ -315,15 +315,9 @@ fn row(ui: &mut egui::Ui, name: &str, now: Option<&Path>, typed: &mut String, cu
         }
     });
     ui.horizontal(|ui| {
-        if ui
-            .add_enabled(!busy, egui::Button::new(t("Elegir carpeta…", "Pick a folder…")))
-            .clicked()
-        {
-            ask = Some(Ask::Pick(now.map(Path::to_path_buf)));
-        }
         ui.add(
             egui::TextEdit::singleline(typed)
-                .hint_text(t("o escribe o pega la ruta", "or type or paste the path"))
+                .hint_text(t("Escribe o pega la ruta", "Type or paste the path"))
                 .desired_width(360.0),
         );
         let path = typed_path(typed);
@@ -333,6 +327,12 @@ fn row(ui: &mut egui::Ui, name: &str, now: Option<&Path>, typed: &mut String, cu
             && let Some(p) = path
         {
             ask = Some(Ask::Use(p));
+        }
+        if ui
+            .add_enabled(!busy, egui::Button::new(t("Elegir carpeta…", "Pick a folder…")))
+            .clicked()
+        {
+            ask = Some(Ask::Pick(now.map(Path::to_path_buf)));
         }
     });
     ask
