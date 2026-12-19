@@ -675,6 +675,15 @@ pub fn build(o: &Options, plan: Plan, progress: &mut dyn FnMut(Event)) -> Result
     } else {
         Vec::new()
     };
+    // Banks too steep for a photo taken from above get the ground's own look instead.
+    if !images.is_empty() {
+        let steep: Vec<Mesh> = ground
+            .iter_mut()
+            .filter(|m| m.image.is_some())
+            .filter_map(|m| terrain::split_steep(m, terrain::PHOTO_MAX_SLOPE_DEG))
+            .collect();
+        ground.extend(steep);
+    }
     // Later images (the sign atlas) aren't photos.
     let photos = images.len();
     let tri: usize = ground.iter().map(|m| m.triangles.len()).sum();

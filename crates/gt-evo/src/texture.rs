@@ -11,6 +11,20 @@ const TILE_W_BLOCKS: usize = 128;
 const TILE_H_BLOCKS: usize = 64;
 const BLOCK: usize = 8;
 
+/// An image as BC1 loaded whole, not streamed: every mip level one after another, block rows in
+/// order, as the game keeps its own untiled textures (a 512 px R32 shadow map with 3 levels is
+/// exactly their sizes added up). For the ground photos, whose tiled form only ever showed its
+/// smallest levels in the game.
+pub fn bc1_whole(img: &Image) -> (Value, Vec<u8>) {
+    let levels = img.mips();
+    let dds = gt_ac::dds::encode_dxt1(img);
+    let meta = json!({
+        "width": img.width, "height": img.height, "mipLevels": levels.len(), "depthOrArraySize": 1,
+        "format": "PixelFormat_BC1UNormSrgb",
+    });
+    (meta, dds[128..].to_vec())
+}
+
 /// An image as BC1 (sRGB colour, no alpha): the `.texture` message as JSON, and the `.texturemips`.
 pub fn bc1(img: &Image) -> (Value, Vec<u8>) {
     let levels = img.mips();
@@ -65,6 +79,22 @@ pub fn bc1(img: &Image) -> (Value, Vec<u8>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_whole_texture_is_its_levels_one_after_another() {
+        let img = Image::new(512, 256);
+        let (meta, mips) = bc1_whole(&img);
+        assert_eq!(meta["mipLevels"], 10);
+        assert!(meta.get("isTiled").is_none());
+        // BC1 is half a byte a texel; levels below 4 px still take a whole block.
+        let mut want = 0;
+        let (mut w, mut h) = (512usize, 256usize);
+        for _ in 0..10 {
+            want += w.div_ceil(4) * h.div_ceil(4) * 8;
+            (w, h) = ((w / 2).max(1), (h / 2).max(1));
+        }
+        assert_eq!(mips.len(), want);
+    }
 
     /// The game's own 4096 x 2048 BC1 texture has 13 mips in 94 tiles: 64, 16, 4, then one each.
     #[test]

@@ -168,9 +168,94 @@ pub fn terrain_meshes(p: &Profile, reach: f64, h_ref: f64, dem: impl Fn(f64, f64
     meshes
 }
 
+/// Ground steeper than this gets no photo: seen from above, a few pixels would be stretched over
+/// a whole bank (streaks down cuttings and embankments).
+pub const PHOTO_MAX_SLOPE_DEG: f64 = 35.0;
+
+/// Splits off a photo-draped terrain tile's faces steeper than `max_deg` into a mesh of their own,
+/// named `<name>_steep`, with no image (the kind's own world-projected look). The tile keeps the
+/// rest. Vertices are copied as they are, so the two still meet exactly.
+pub fn split_steep(m: &mut Mesh, max_deg: f64) -> Option<Mesh> {
+    let min_up = max_deg.to_radians().cos();
+    let steep = |t: &[u32; 3]| {
+        let [a, b, c] = t.map(|i| m.positions[i as usize].map(f64::from));
+        let e1 = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+        let e2 = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
+        let n = [
+            e1[1] * e2[2] - e1[2] * e2[1],
+            e1[2] * e2[0] - e1[0] * e2[2],
+            e1[0] * e2[1] - e1[1] * e2[0],
+        ];
+        let len = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt();
+        len > 0.0 && n[2] / len < min_up
+    };
+    let (out, keep): (Vec<[u32; 3]>, Vec<[u32; 3]>) = m.triangles.iter().partition(|t| steep(t));
+    if out.is_empty() {
+        return None;
+    }
+    let mut s = Mesh::new(format!("{}_steep", m.name), m.kind);
+    s.surface = m.surface;
+    s.renderable = m.renderable;
+    s.cast_shadows = m.cast_shadows;
+    s.view_distance = m.view_distance;
+    // A bank: exporters with a look for bare earth use it.
+    s.style = 1;
+    let mut map = std::collections::HashMap::new();
+    for t in &out {
+        let tri = t.map(|i| {
+            *map.entry(i).or_insert_with(|| {
+                let k = i as usize;
+                let v = s.push_vertex(m.positions[k], m.uvs.get(k).copied().unwrap_or([0.0, 0.0]));
+                s.normals[v as usize] = m.normals[k];
+                v
+            })
+        });
+        s.triangles.push(tri);
+    }
+    m.triangles = keep;
+    Some(s)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn steep_faces_lose_the_photo_and_flat_ones_keep_it() {
+        // A flat square and, beside it, a 60 degree bank.
+        let mut m = Mesh::new("terrain_000", Kind::Terrain);
+        let v: Vec<u32> = [
+            [0.0, 0.0, 0.0],
+            [10.0, 0.0, 0.0],
+            [10.0, 10.0, 0.0],
+            [0.0, 10.0, 0.0],
+            [10.0, 20.0, 17.3],
+            [0.0, 20.0, 17.3],
+        ]
+        .iter()
+        .map(|p| m.push_vertex(*p, [0.5, 0.5]))
+        .collect();
+        m.push_quad(v[0], v[1], v[2], v[3]);
+        m.push_quad(v[3], v[2], v[4], v[5]);
+        m.compute_normals();
+        m.image = Some(4);
+        let steep = split_steep(&mut m, PHOTO_MAX_SLOPE_DEG).expect("a bank");
+        assert_eq!((m.triangles.len(), steep.triangles.len()), (2, 2));
+        assert_eq!(
+            (steep.image, steep.kind, steep.name.as_str()),
+            (None, Kind::Terrain, "terrain_000_steep")
+        );
+        assert_eq!(steep.positions.len(), 4, "only the bank's own vertices");
+        assert_eq!(steep.style, 1, "marked as a bank");
+        // Flat ground alone: nothing split off.
+        let mut flat = Mesh::new("t", Kind::Terrain);
+        let f: Vec<u32> = [[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [1.0, 1.0, 0.0]]
+            .iter()
+            .map(|p| flat.push_vertex(*p, [0.0, 0.0]))
+            .collect();
+        flat.triangles.push([f[0], f[1], f[2]]);
+        assert!(split_steep(&mut flat, PHOTO_MAX_SLOPE_DEG).is_none());
+    }
 
     fn straight(len: usize) -> Profile {
         let pts = vec![(0.0, 0.0), (len as f64, 0.0)];

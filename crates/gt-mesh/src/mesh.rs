@@ -50,7 +50,8 @@ pub struct Mesh {
     pub image: Option<usize>,
     /// Beyond this distance from the camera the mesh isn't drawn; `None` always draws it.
     pub view_distance: Option<f32>,
-    /// A look within the kind, for exporters that offer several (building facades: 0, 1, 2).
+    /// A look within the kind, for exporters that offer several (building facades: 0, 1, 2;
+    /// terrain: 1 for banks too steep for a photo).
     pub style: u8,
 }
 

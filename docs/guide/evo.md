@@ -58,6 +58,7 @@ Under `content\tracks\<id>\`:
   square, north up; `k_multiplier` is the long side of the road's box in metres and the offsets
   centre the short side. Checked by laying Oulton Park Fosters' centreline over the game's own
   minimap.
+- **Photos** go in whole (all their mip levels, untiled), not streamed in tiles.
 - **Buildings**: facades in three plain colours and grey roofs, each a small texture of our own
   on the same material as the photos.
 - **Cameras in the menus**: every event adds the game's own camera sequence around the car (as

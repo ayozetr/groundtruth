@@ -79,6 +79,9 @@ station, its surface. Everything else is built along this profile.
   (radius under 25 m) gets a warning triangle with its bend's arrow, 90 m before it on the
   drivers' right beyond the verge, facing them. Only within the timed stage, clear of side roads,
   and at least 150 m after the previous warning, so a run of hairpins gets one.
+- **Banks**: on photo-draped tiles, faces steeper than 35° are split off into a mesh of their own
+  without the photo (seen from above, a few pixels would be stretched down the whole bank); they
+  take the ground's own texture, bare earth in EVO.
 - **End walls**: invisible walls close the road at both ends.
 
 Besides meshes, the track carries **props**: guardrail and wall sections of about 4 m and every

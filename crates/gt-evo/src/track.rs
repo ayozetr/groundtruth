@@ -75,6 +75,8 @@ fn look(m: &Mesh) -> Option<(&'static (&'static str, &'static str), Option<&'sta
             Surface::Asphalt => (&ASPHALT, Some("side"), true),
             Surface::Gravel | Surface::Dirt => (&SAND, Some("side_unsealed"), true),
         },
+        // Banks too steep for the photo: bare earth.
+        Kind::Terrain if m.style == 1 && m.image.is_none() => (&SAND, Some("grass"), true),
         Kind::Verge | Kind::Terrain => (&GRASS, Some("grass"), true),
         Kind::Wall => (&SAND, Some("wall"), false),
         // Solid and unseen: the game's own guardrails and walls stand in for the looks (props).
@@ -550,7 +552,7 @@ impl Package {
         // ones with our image as its colour and its other maps turned off.
         for (i, img) in t.images.iter().enumerate() {
             let tex = format!("{root}\\textures\\ortho_{i:03}.texture");
-            let (meta, mips) = crate::texture::bc1(img);
+            let (meta, mips) = crate::texture::bc1_whole(img);
             files.push((tex.clone(), enc("TextureMetadata", meta)?));
             files.push((format!("{tex}mips"), mips));
             files.push((
