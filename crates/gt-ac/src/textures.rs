@@ -130,6 +130,22 @@ pub fn facade(plaster: [f32; 3]) -> Image {
     img
 }
 
+/// A clipped hedge, 2 m square: dense leaves in several greens, darker in the gaps.
+pub fn hedge() -> Image {
+    let s = 256u32;
+    let mut img = Image::new(s, s);
+    for y in 0..s {
+        for x in 0..s {
+            let (u, v) = ((x as f32 + 0.5) / s as f32, (y as f32 + 0.5) / s as f32);
+            let leaves = fbm(u, v, 32, 81);
+            let gaps = fbm(u, v, 8, 83);
+            let k = 0.55 + 0.6 * leaves - 0.25 * (gaps - 0.5).max(0.0);
+            img.put(x, y, shade([62.0, 98.0, 44.0], k));
+        }
+    }
+    img
+}
+
 /// Cast concrete, 4 m square: grey with a fine grain, the faint lines of its formwork boards every
 /// 0.5 m, and darker streaks run down from them.
 pub fn concrete() -> Image {

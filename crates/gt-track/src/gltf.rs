@@ -32,7 +32,7 @@ fn kind_name(k: Kind) -> &'static str {
 }
 
 /// Flat-colour materials: one per kind, per surface for roads, per style for building walls.
-const KINDS: [(Kind, Surface, u8, &str, [f32; 4]); 15] = [
+const KINDS: [(Kind, Surface, u8, &str, [f32; 4]); 18] = [
     (Kind::Road, Surface::Asphalt, 0, "road", [0.28, 0.28, 0.29, 1.0]),
     (Kind::Verge, Surface::Asphalt, 0, "verge", [0.29, 0.41, 0.18, 1.0]),
     (Kind::Terrain, Surface::Asphalt, 0, "terrain", [0.38, 0.40, 0.24, 1.0]),
@@ -51,6 +51,21 @@ const KINDS: [(Kind, Surface, u8, &str, [f32; 4]); 15] = [
         "concrete",
         [0.62, 0.61, 0.58, 1.0],
     ),
+    (
+        Kind::Barrier,
+        Surface::Asphalt,
+        2,
+        "wire_fence",
+        [0.62, 0.64, 0.64, 1.0],
+    ),
+    (
+        Kind::Barrier,
+        Surface::Asphalt,
+        3,
+        "wood_fence",
+        [0.50, 0.38, 0.26, 1.0],
+    ),
+    (Kind::Barrier, Surface::Asphalt, 4, "hedge", [0.24, 0.38, 0.17, 1.0]),
     (
         Kind::Barrier,
         Surface::Asphalt,

@@ -47,8 +47,13 @@ fn colour(m: &Mesh) -> Option<[f32; 3]> {
         Kind::Building => [[226.0, 220.0, 206.0], [222.0, 204.0, 168.0], [204.0, 166.0, 112.0]][m.style as usize % 3],
         Kind::Roof => [150.0, 90.0, 70.0],
         Kind::Structure => [170.0, 168.0, 160.0],
-        Kind::Barrier if m.style == 0 => [200.0, 204.0, 206.0],
-        Kind::Barrier => [130.0, 122.0, 110.0],
+        Kind::Barrier => match m.style {
+            0 => [200.0, 204.0, 206.0],
+            2 => [158.0, 162.0, 162.0],
+            3 => [128.0, 96.0, 66.0],
+            4 => [62.0, 98.0, 44.0],
+            _ => [130.0, 122.0, 110.0],
+        },
         // The verges: the photo under them reads better than a green band at any distance.
         Kind::Verge | Kind::Terrain | Kind::Wall | Kind::Tree | Kind::Sign | Kind::Marking => return None,
     })

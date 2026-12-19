@@ -87,8 +87,10 @@ climb over the hill).
   the terrain, flat roofs; anything touching the road or its verges is left out.
 - **Barriers**: guardrails 0.6 m outside the carriageway wherever the natural ground 8 m beyond the
   edge is more than 2.5 m below the road (runs of at least 24 m, gaps under 16 m filled, clear of
-  the gates); walls, retaining walls and road barriers from OSM, cut back from the road and its
-  verges; dry-stone walls 1.2 m high.
+  the gates); walls, retaining walls, fences, hedges and road barriers from OSM, cut back from the
+  road and its verges, all solid: dry-stone walls 1.2 m high, fences 1.4 m (posts and wire; wooden
+  when `fence_type` is wood, split rail, picket, pole, panel or railing, or `material=wood`, then
+  1.2 m), hedges 1.5 m high and 0.8 m thick.
 - **Roadside dressing** (props for a game with models of its own; none solid):
   - marker posts 1 m outside each edge, every 50 m, every 25 m in bends under 300 m radius and
     every 12.5 m under 120 m (the mean radius over 30 m, so OSM's corner at a junction's node

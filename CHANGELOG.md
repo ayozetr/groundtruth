@@ -16,7 +16,8 @@ The work towards 0.1.
 - Verges and terrain with cuttings and embankments; PNOA aerial photos in Spain.
 - Trees where ESA WorldCover maps forest, with real canopy heights in Spain.
 - Buildings from the Catastro in Spain and from OSM elsewhere.
-- Guardrails where the ground drops beside the road, and walls and barriers from OSM.
+- Guardrails where the ground drops beside the road, and walls, fences, hedges and barriers from
+  OSM (the game's own fences and hedge in EVO).
 - Side roads: the first 40 m of every road meeting the stage, off the track.
 - EVO: the roadside dressed with the game's own models: marker posts, mirrors at blind junctions,
   street lamps through villages, rocks and shrubs of the region.

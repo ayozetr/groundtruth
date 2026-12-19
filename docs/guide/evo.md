@@ -52,7 +52,9 @@ Under `content\tracks\<id>\`:
 - **Orthophotos**: each a BC1 texture in the game's tiled form (every mip cut into 64 KiB tiles
   of 512 × 256 texels, row by row), with a material standing on a plain textured one of the game's,
   our image as its colour and its other maps off.
-- **Props**: the game's metal guardrail and its posts, its stone wall (cut down to 1.2 m) and its
+- **Props**: the game's metal guardrail and its posts, its stone wall (cut down to 1.2 m), its
+  wooden fence and its post-and-wire fence (each cut to the section and to our height), its
+  clipped hedge, and its
   trees are placed as instances where our props stand, grouped by 250 m square. The trees follow
   the region and the height above the sea (`gt_mesh::flora`): in the Canaries, palms by the coast
   thinning out by 600 m and pines above; in Mediterranean Iberia, southern France and Corsica,

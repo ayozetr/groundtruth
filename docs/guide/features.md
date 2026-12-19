@@ -26,8 +26,8 @@ Everything a Groundtruth track carries today, wherever the data allows. How each
   floor, standing on the terrain, a window-bay facade in one of three colours (whitewash, cream,
   ochre), flat roof, solid walls. Buildings touching the road or its verges are left out.
 - Guardrails where the ground drops more than 2.5 m beside the road (a galvanised rail on posts,
-  solid), and walls, retaining walls and road barriers from OpenStreetMap out to 150 m (dry-stone
-  walls 1.2 m high, cut back from the road and its verges).
+  solid), and walls, fences, hedges and road barriers from OpenStreetMap out to 150 m (dry-stone
+  walls, wire or wooden fences and clipped hedges, cut back from the road and its verges).
 - The first 40 m of every road meeting the stage, so a junction looks like one: level with the
   stage across its verge, then down onto the ground; drivable, but off the track. Trees and
   buildings keep off them, and guardrails leave the junctions clear.

@@ -235,6 +235,25 @@ const FIRS: [Model; 2] = [
     },
 ];
 /// The game's inflatable start arch: its mesh and the width between its feet (along its x).
+/// Fences and hedges. The wooden fence and the post-and-wire fence run along their local z, centred;
+/// the hedge along its local x, from 4.86 m behind its origin to 0.28 m in front.
+const WOOD_FENCE: Model = Model {
+    mesh: "props\\barriers\\modular_wood_fence\\fence013_lod0.mesh",
+    length: 5.8,
+    height: 1.55,
+};
+const WIRE_FENCE: Model = Model {
+    mesh: "props\\poles_fences\\eifel\\pole_evenly_0.mesh",
+    length: 5.43,
+    height: 2.79,
+};
+const HEDGE: Model = Model {
+    mesh: "vegetation\\mid\\garden\\hedge\\hedge_mid_lod0.mesh",
+    length: 5.14,
+    height: 1.33,
+};
+const HEDGE_BEHIND_M: f32 = 4.86;
+
 const MARKER_POST: Model = Model {
     mesh: "props\\markerpost\\markerpost_lod0.mesh",
     length: 0.0,
@@ -385,6 +404,30 @@ fn instances(
                     pos[2] + dir[2] * p.length / 2.0,
                 ];
                 put(&STONE_WALL, mid, along, [p.length / STONE_WALL.length * 1.02, h, 0.6]);
+            }
+            PropKind::WoodFence | PropKind::WireFence => {
+                // Centred on the section, its local z along it.
+                let (m, height) = if p.kind == PropKind::WoodFence {
+                    (&WOOD_FENCE, gt_mesh::barriers::WOOD_FENCE_HEIGHT as f32)
+                } else {
+                    (&WIRE_FENCE, gt_mesh::barriers::WIRE_FENCE_HEIGHT as f32)
+                };
+                let mid = [
+                    pos[0] + dir[0] * p.length / 2.0,
+                    pos[1],
+                    pos[2] + dir[2] * p.length / 2.0,
+                ];
+                let face = dir[0].atan2(dir[2]).to_degrees();
+                put(m, mid, face, [1.0, height / m.height, p.length / m.length * 1.02]);
+            }
+            PropKind::Hedge => {
+                // Its origin near one end: put where the section's far end lies, so it reaches back
+                // to the near one.
+                let s = p.length / HEDGE.length * 1.02;
+                let reach = HEDGE_BEHIND_M * s;
+                let at = [pos[0] + dir[0] * reach, pos[1] - 0.1, pos[2] + dir[2] * reach];
+                let h = gt_mesh::barriers::HEDGE_HEIGHT as f32 / HEDGE.height;
+                put(&HEDGE, at, along, [s, h, 1.0]);
             }
             PropKind::Stop | PropKind::GiveWay | PropKind::BendLeft | PropKind::BendRight => {
                 // The game's sign faces its local +z: turned so that looks along `heading`.

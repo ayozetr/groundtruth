@@ -12,6 +12,10 @@ pub enum PropKind {
     Guardrail,
     /// A section of dry-stone wall, as a guardrail.
     StoneWall,
+    /// Sections of fence (posts and wire, or wood) and of hedge, as a guardrail.
+    WireFence,
+    WoodFence,
+    Hedge,
     /// A stop sign standing at `pos`, its face looking `heading`.
     Stop,
     /// A give-way sign, as a stop.

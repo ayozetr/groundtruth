@@ -20,7 +20,7 @@ Where Groundtruth is going. Nothing here has a date; the order is the likely one
 ## Later
 
 - Better ground in more countries (Italy, Portugal's LiDAR terrain, …) where open data allows.
-- More shared models in EVO (fences, walls of other kinds).
+- More shared models in EVO (walls of other kinds, gates).
 
 ## Done
 

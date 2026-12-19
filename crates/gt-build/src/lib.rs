@@ -990,7 +990,13 @@ pub fn build(o: &Options, plan: Plan, progress: &mut dyn FnMut(Event)) -> Result
             .iter()
             .map(|b| gt_mesh::barriers::MapBarrier {
                 line: b.line.iter().map(|q| frame.to_en(*q)).collect(),
-                road_barrier: b.road_barrier,
+                kind: match b.kind {
+                    osm::BarrierKind::Wall => gt_mesh::barriers::MapKind::Wall,
+                    osm::BarrierKind::Rail => gt_mesh::barriers::MapKind::Rail,
+                    osm::BarrierKind::WireFence => gt_mesh::barriers::MapKind::WireFence,
+                    osm::BarrierKind::WoodFence => gt_mesh::barriers::MapKind::WoodFence,
+                    osm::BarrierKind::Hedge => gt_mesh::barriers::MapKind::Hedge,
+                },
             })
             .collect();
         let idx = terrain::StationIndex::new(&p);
@@ -1008,11 +1014,15 @@ pub fn build(o: &Options, plan: Plan, progress: &mut dyn FnMut(Event)) -> Result
             |e, n| terrain::ground_height(&p, &idx, e, n, height(e, n)),
             reach,
         ));
+        let of = |k: osm::BarrierKind| found.iter().filter(|b| b.kind == k).count();
         say!(
             Barriers,
-            "{} guardrails, {} walls and barriers from the map in {} meshes",
+            "{} guardrails; from the map {} walls, {} fences, {} hedges and {} road barriers, in {} meshes",
             rails.len(),
-            found.len(),
+            of(osm::BarrierKind::Wall),
+            of(osm::BarrierKind::WireFence) + of(osm::BarrierKind::WoodFence),
+            of(osm::BarrierKind::Hedge),
+            of(osm::BarrierKind::Rail),
             walls.len()
         );
         meshes.extend(rails);

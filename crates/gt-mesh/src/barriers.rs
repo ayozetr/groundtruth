@@ -173,17 +173,56 @@ fn push_facing(m: &mut Mesh, q: [u32; 4], normal: [f32; 3]) {
     }
 }
 
-/// A wall or road barrier from the map: its line (east, north) and whether it is a road barrier
-/// (drawn as a rail) rather than a wall.
+/// What a barrier from the map is drawn as. Its mesh's style is the number: 0 a rail, 1 a stone
+/// wall, 2 a wire fence, 3 a wooden fence, 4 a hedge.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum MapKind {
+    Rail = 0,
+    Wall = 1,
+    WireFence = 2,
+    WoodFence = 3,
+    Hedge = 4,
+}
+
+impl MapKind {
+    fn name(self) -> &'static str {
+        match self {
+            MapKind::Rail => "barrier_map_rail",
+            MapKind::Wall => "barrier_wall",
+            MapKind::WireFence => "barrier_fence",
+            MapKind::WoodFence => "barrier_wood_fence",
+            MapKind::Hedge => "barrier_hedge",
+        }
+    }
+
+    fn prop(self) -> PropKind {
+        match self {
+            MapKind::Rail => PropKind::Guardrail,
+            MapKind::Wall => PropKind::StoneWall,
+            MapKind::WireFence => PropKind::WireFence,
+            MapKind::WoodFence => PropKind::WoodFence,
+            MapKind::Hedge => PropKind::Hedge,
+        }
+    }
+}
+
+/// Fences: height above the ground. Hedges: height and thickness.
+pub const WIRE_FENCE_HEIGHT: f64 = 1.4;
+pub const WOOD_FENCE_HEIGHT: f64 = 1.2;
+pub const HEDGE_HEIGHT: f64 = 1.5;
+const HEDGE_THICK: f64 = 0.8;
+
+/// A barrier from the map: its line (east, north) and what it is.
 #[derive(Debug, Clone)]
 pub struct MapBarrier {
     pub line: Vec<(f64, f64)>,
-    pub road_barrier: bool,
+    pub kind: MapKind,
 }
 
-/// Map walls (`barrier_wall_###`, style 1) and road barriers (`barrier_rail_###`, style 0) within
-/// `reach` of the road, cut back wherever they would stand on the road or its verges. `ground(e, n)`
-/// is the ground as built (absolute height).
+/// Map barriers within `reach` of the road, cut back wherever they would stand on the road or its
+/// verges, grouped by square and kind (`barrier_wall_###`, `barrier_fence_###`...; the style is
+/// the kind). Walls and hedges are solid blocks, rails and fences a sheet with a face each side.
+/// `ground(e, n)` is the ground as built (absolute height).
 pub fn map_barriers(
     p: &Profile,
     barriers: &[MapBarrier],
@@ -193,44 +232,37 @@ pub fn map_barriers(
 ) -> Vec<Mesh> {
     let pieces = map_pieces(p, barriers, reach);
     // Grouped by square and kind, so a mesh stays local and of one material.
-    let mut groups: BTreeMap<(i64, i64, bool), Mesh> = BTreeMap::new();
-    for (line, rail) in pieces {
+    let mut groups: BTreeMap<(i64, i64, MapKind), Mesh> = BTreeMap::new();
+    for (line, kind) in pieces {
         let key = (
             (line[0].0 / CELL_M).floor() as i64,
             (line[0].1 / CELL_M).floor() as i64,
-            rail,
+            kind,
         );
         let m = groups.entry(key).or_insert_with(|| {
             let mut m = Mesh::new("", Kind::Barrier);
-            m.style = if rail { 0 } else { 1 };
+            m.style = kind as u8;
             m
         });
         let based: Vec<(f64, f64, f64)> = line.iter().map(|&(e, n)| (e, n, ground(e, n) - h_ref)).collect();
-        if rail {
-            let (e0, n0) = line[0];
-            let (e1, n1) = line[line.len() - 1];
-            let l = (e1 - e0).hypot(n1 - n0).max(1e-9);
-            fence(
-                m,
-                &based,
-                -0.15,
-                RAIL_HEIGHT,
-                [(-(n1 - n0) / l) as f32, ((e1 - e0) / l) as f32, 0.0],
-            );
-        } else {
-            wall(m, &based);
+        let (e0, n0) = line[0];
+        let (e1, n1) = line[line.len() - 1];
+        let l = (e1 - e0).hypot(n1 - n0).max(1e-9);
+        let toward = [(-(n1 - n0) / l) as f32, ((e1 - e0) / l) as f32, 0.0];
+        match kind {
+            MapKind::Rail => fence(m, &based, -0.15, RAIL_HEIGHT, toward),
+            MapKind::WireFence => fence(m, &based, -0.1, WIRE_FENCE_HEIGHT, toward),
+            MapKind::WoodFence => fence(m, &based, -0.1, WOOD_FENCE_HEIGHT, toward),
+            MapKind::Wall => wall(m, &based, WALL_HEIGHT, WALL_THICK),
+            MapKind::Hedge => wall(m, &based, HEDGE_HEIGHT, HEDGE_THICK),
         }
     }
+    let mut counts: BTreeMap<MapKind, usize> = BTreeMap::new();
     let mut out = Vec::new();
-    let (mut rails, mut walls) = (0, 0);
-    for ((_, _, rail), mut m) in groups {
-        m.name = if rail {
-            rails += 1;
-            format!("barrier_map_rail_{:03}", rails - 1)
-        } else {
-            walls += 1;
-            format!("barrier_wall_{:03}", walls - 1)
-        };
+    for ((_, _, kind), mut m) in groups {
+        let k = counts.entry(kind).or_insert(0);
+        m.name = format!("{}_{:03}", kind.name(), k);
+        *k += 1;
         out.push(m);
     }
     out
@@ -246,24 +278,19 @@ pub fn map_barrier_props(
 ) -> Vec<Prop> {
     map_pieces(p, barriers, reach)
         .iter()
-        .flat_map(|(line, rail)| {
+        .flat_map(|(line, kind)| {
             let based: Vec<(f64, f64, f64)> = line.iter().map(|&(e, n)| (e, n, ground(e, n) - h_ref)).collect();
-            let kind = if *rail {
-                PropKind::Guardrail
-            } else {
-                PropKind::StoneWall
-            };
-            props::along(&based, PROP_STEP_M, kind)
+            props::along(&based, PROP_STEP_M, kind.prop())
         })
         .collect()
 }
 
 /// Pieces of each map barrier that stand clear of the road and its verges, as dense lines, and
-/// whether each is a road barrier.
-fn map_pieces(p: &Profile, barriers: &[MapBarrier], reach: f64) -> Vec<(Vec<(f64, f64)>, bool)> {
+/// what each is.
+fn map_pieces(p: &Profile, barriers: &[MapBarrier], reach: f64) -> Vec<(Vec<(f64, f64)>, MapKind)> {
     let idx = StationIndex::new(p);
     // Pieces of each barrier that stand clear of the road, as dense lines.
-    let mut pieces: Vec<(Vec<(f64, f64)>, bool)> = Vec::new();
+    let mut pieces: Vec<(Vec<(f64, f64)>, MapKind)> = Vec::new();
     for b in barriers {
         let mut piece: Vec<(f64, f64)> = Vec::new();
         for w in b.line.windows(2) {
@@ -282,23 +309,24 @@ fn map_pieces(p: &Profile, barriers: &[MapBarrier], reach: f64) -> Vec<(Vec<(f64
                 if clear {
                     piece.push(q);
                 } else if piece.len() >= 2 {
-                    pieces.push((std::mem::take(&mut piece), b.road_barrier));
+                    pieces.push((std::mem::take(&mut piece), b.kind));
                 } else {
                     piece.clear();
                 }
             }
         }
         if piece.len() >= 2 {
-            pieces.push((piece, b.road_barrier));
+            pieces.push((piece, b.kind));
         }
     }
     pieces
 }
 
-/// A stone wall along `line` (east, north, ground height): two sides and a top, `WALL_THICK` wide,
-/// `WALL_HEIGHT` tall, its foot a little below the ground so slopes don't show a gap.
-fn wall(m: &mut Mesh, line: &[(f64, f64, f64)]) {
-    let half = WALL_THICK / 2.0;
+/// A block along `line` (east, north, ground height): two sides and a top, `thick` wide and
+/// `height` tall (a stone wall, a hedge), its foot a little below the ground so slopes don't show
+/// a gap.
+fn wall(m: &mut Mesh, line: &[(f64, f64, f64)], height: f64, thick: f64) {
+    let half = thick / 2.0;
     let mut along = 0.0;
     for w in line.windows(2) {
         let (a, b) = (w[0], w[1]);
@@ -310,14 +338,14 @@ fn wall(m: &mut Mesh, line: &[(f64, f64, f64)]) {
         let (u0, u1) = ((along / 2.0) as f32, ((along + len) / 2.0) as f32);
         along += len;
         let at = |p: (f64, f64, f64), side: f64, dz: f64| local(p.0 + ne * side, p.1 + nn * side, p.2 + dz);
-        let v = (WALL_HEIGHT / 2.0) as f32;
+        let v = (height / 2.0) as f32;
         for side in [half, -half] {
             let normal = [(ne * side.signum()) as f32, (nn * side.signum()) as f32, 0.0];
             let q = [
                 m.push_vertex(at(a, side, -0.3), [u0, 0.0]),
                 m.push_vertex(at(b, side, -0.3), [u1, 0.0]),
-                m.push_vertex(at(b, side, WALL_HEIGHT), [u1, v]),
-                m.push_vertex(at(a, side, WALL_HEIGHT), [u0, v]),
+                m.push_vertex(at(b, side, height), [u1, v]),
+                m.push_vertex(at(a, side, height), [u0, v]),
             ];
             for _ in 0..4 {
                 m.normals.pop();
@@ -327,10 +355,10 @@ fn wall(m: &mut Mesh, line: &[(f64, f64, f64)]) {
         }
         let up = [0.0, 0.0, 1.0];
         let q = [
-            m.push_vertex(at(a, half, WALL_HEIGHT), [u0, 0.0]),
-            m.push_vertex(at(b, half, WALL_HEIGHT), [u1, 0.0]),
-            m.push_vertex(at(b, -half, WALL_HEIGHT), [u1, 0.12]),
-            m.push_vertex(at(a, -half, WALL_HEIGHT), [u0, 0.12]),
+            m.push_vertex(at(a, half, height), [u0, 0.0]),
+            m.push_vertex(at(b, half, height), [u1, 0.0]),
+            m.push_vertex(at(b, -half, height), [u1, 0.12]),
+            m.push_vertex(at(a, -half, height), [u0, 0.12]),
         ];
         for _ in 0..4 {
             m.normals.pop();
@@ -408,11 +436,11 @@ mod tests {
         // A wall crossing the road from south to north at 200 m, and one 40 m off it.
         let crossing = MapBarrier {
             line: vec![(200.0, -60.0), (200.0, 60.0)],
-            road_barrier: false,
+            kind: MapKind::Wall,
         };
         let beside = MapBarrier {
             line: vec![(50.0, 40.0), (150.0, 40.0)],
-            road_barrier: false,
+            kind: MapKind::Wall,
         };
         let meshes = map_barriers(&p, &[crossing, beside], 100.0, |_, _| 100.0, 150.0);
         let clear = 3.0 + VERGE + 0.5 - WALL_THICK / 2.0 - 0.01;
@@ -425,5 +453,45 @@ mod tests {
             }
         }
         assert!(n > 0);
+    }
+
+    #[test]
+    fn fences_and_hedges_from_the_map_keep_their_kind() {
+        let p = straight();
+        let line = |n: f64| vec![(50.0, n), (150.0, n)];
+        let barriers = [
+            MapBarrier {
+                line: line(20.0),
+                kind: MapKind::WireFence,
+            },
+            MapBarrier {
+                line: line(30.0),
+                kind: MapKind::WoodFence,
+            },
+            MapBarrier {
+                line: line(-20.0),
+                kind: MapKind::Hedge,
+            },
+        ];
+        let meshes = map_barriers(&p, &barriers, 100.0, |_, _| 100.0, 150.0);
+        let names: Vec<(&str, u8)> = meshes.iter().map(|m| (m.name.as_str(), m.style)).collect();
+        assert!(names.contains(&("barrier_fence_000", 2)), "{names:?}");
+        assert!(names.contains(&("barrier_wood_fence_000", 3)), "{names:?}");
+        assert!(names.contains(&("barrier_hedge_000", 4)), "{names:?}");
+        let top = |style: u8| {
+            meshes
+                .iter()
+                .filter(|m| m.style == style)
+                .flat_map(|m| m.positions.iter().map(|q| q[2]))
+                .fold(f32::MIN, f32::max)
+        };
+        assert!((top(2) - WIRE_FENCE_HEIGHT as f32).abs() < 1e-4);
+        assert!((top(3) - WOOD_FENCE_HEIGHT as f32).abs() < 1e-4);
+        assert!((top(4) - HEDGE_HEIGHT as f32).abs() < 1e-4);
+        let props = map_barrier_props(&p, &barriers, 100.0, |_, _| 100.0, 150.0);
+        for kind in [PropKind::WireFence, PropKind::WoodFence, PropKind::Hedge] {
+            let n = props.iter().filter(|q| q.kind == kind).count();
+            assert!(n >= 25, "{kind:?}: {n}");
+        }
     }
 }

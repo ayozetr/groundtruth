@@ -187,16 +187,51 @@ fn page_problem(body: &[u8]) -> Option<String> {
     }
 }
 
-/// A building from OSM: its outline and how many floors it rises.
-/// A wall or barrier along the ground, as drawn on the map.
+/// A wall, fence, hedge or barrier along the ground, as drawn on the map.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Barrier {
     pub line: Vec<LatLon>,
-    /// A metal or concrete road barrier rather than a wall.
-    pub road_barrier: bool,
+    pub kind: BarrierKind,
 }
 
-/// Walls, retaining walls and road barriers within `margin_m` of the route.
+/// What a barrier on the map is, as far as drawing it goes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BarrierKind {
+    /// A wall, retaining wall or town wall.
+    Wall,
+    /// A metal or concrete road barrier.
+    Rail,
+    /// A fence of posts and wire or mesh: what a fence is when the map says nothing more.
+    WireFence,
+    /// A wooden fence: `fence_type` wood, split rail, picket, pole or panel, or `material=wood`.
+    WoodFence,
+    Hedge,
+}
+
+/// The kind of a way's `barrier` tag (with `fence_type` and `material` for fences); `None` for
+/// barriers that aren't lines along the ground (gates, kerbs, ditches...).
+pub fn barrier_kind(tags: &HashMap<String, String>) -> Option<BarrierKind> {
+    let tag = |k: &str| tags.get(k).map(String::as_str);
+    Some(match tag("barrier")? {
+        "wall" | "retaining_wall" | "city_wall" => BarrierKind::Wall,
+        "guard_rail" | "jersey_barrier" => BarrierKind::Rail,
+        "hedge" => BarrierKind::Hedge,
+        "fence" => {
+            let wood = matches!(
+                tag("fence_type"),
+                Some("wood" | "split_rail" | "picket" | "pole" | "panel" | "railing")
+            ) || tag("material") == Some("wood");
+            if wood {
+                BarrierKind::WoodFence
+            } else {
+                BarrierKind::WireFence
+            }
+        }
+        _ => return None,
+    })
+}
+
+/// Walls, fences, hedges and road barriers within `margin_m` of the route.
 pub fn fetch_barriers(client: &Client, route: &[LatLon], margin_m: f64) -> Result<Vec<Barrier>> {
     let body = client.post_form(
         "overpass",
@@ -212,10 +247,9 @@ pub fn barriers(data: &RoadData) -> Vec<Barrier> {
         .iter()
         .filter(|w| w.nodes.len() >= 2)
         .filter_map(|w| {
-            let kind = w.tag("barrier")?;
             Some(Barrier {
+                kind: barrier_kind(&w.tags)?,
                 line: w.nodes.iter().map(|n| data.nodes[n]).collect(),
-                road_barrier: matches!(kind, "guard_rail" | "jersey_barrier"),
             })
         })
         .collect()
@@ -271,7 +305,7 @@ pub fn barriers_query(route: &[LatLon], margin_m: f64) -> String {
     around_query(
         route,
         margin_m,
-        "way[\"barrier\"~\"^(wall|retaining_wall|guard_rail|jersey_barrier)$\"]",
+        "way[\"barrier\"~\"^(wall|retaining_wall|city_wall|guard_rail|jersey_barrier|fence|hedge)$\"]",
     )
 }
 
@@ -469,6 +503,37 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn barriers_are_told_apart_by_their_tags() {
+        let tags = |kv: &[(&str, &str)]| kv.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
+        assert_eq!(
+            barrier_kind(&tags(&[("barrier", "retaining_wall")])),
+            Some(BarrierKind::Wall)
+        );
+        assert_eq!(
+            barrier_kind(&tags(&[("barrier", "jersey_barrier")])),
+            Some(BarrierKind::Rail)
+        );
+        assert_eq!(
+            barrier_kind(&tags(&[("barrier", "fence")])),
+            Some(BarrierKind::WireFence)
+        );
+        assert_eq!(
+            barrier_kind(&tags(&[("barrier", "fence"), ("fence_type", "chain_link")])),
+            Some(BarrierKind::WireFence)
+        );
+        assert_eq!(
+            barrier_kind(&tags(&[("barrier", "fence"), ("fence_type", "split_rail")])),
+            Some(BarrierKind::WoodFence)
+        );
+        assert_eq!(
+            barrier_kind(&tags(&[("barrier", "fence"), ("material", "wood")])),
+            Some(BarrierKind::WoodFence)
+        );
+        assert_eq!(barrier_kind(&tags(&[("barrier", "hedge")])), Some(BarrierKind::Hedge));
+        assert_eq!(barrier_kind(&tags(&[("barrier", "kerb")])), None);
+    }
 
     #[test]
     fn signs_are_read_with_their_distances() {

@@ -10,6 +10,63 @@ fn hash(x: u32, y: u32, seed: u32) -> f32 {
     (h & 0xffff) as f32 / 65535.0
 }
 
+/// A fence of posts and chain-link wire, 128 x 128: a post in the middle of each 2 m tile, a
+/// tension wire along the top and a diamond mesh of wire (20 cm) between, the rest transparent. `v` from
+/// 0.1 m below the ground (bottom) to the fence's top.
+pub fn wire_fence() -> Image {
+    let (w, h) = (128u32, 128u32);
+    let mut img = Image::new(w, h);
+    for y in 0..h {
+        for x in 0..w {
+            let (u, v) = ((x as f32 + 0.5) / w as f32, 1.0 - (y as f32 + 0.5) / h as f32);
+            let metal = |g: f32| {
+                let g = (g * (0.9 + 0.1 * hash(x, y, 91))) as u8;
+                [g, g, (g as f32 * 1.03).min(255.0) as u8, 255]
+            };
+            // A 20 cm diamond over the 2 m tile (u) and about 1.5 m of height (v).
+            let (a, b) = (u * 10.0 + v * 7.5, u * 10.0 - v * 7.5);
+            let wire = a.fract() < 0.1 || b.rem_euclid(1.0) < 0.1;
+            let c = if (u - 0.5).abs() < 0.02 {
+                metal(96.0)
+            } else if v > 0.96 || (0.08..0.11).contains(&v) {
+                metal(150.0)
+            } else if wire && v > 0.08 {
+                metal(170.0)
+            } else {
+                [0, 0, 0, 0]
+            };
+            img.put(x, y, c);
+        }
+    }
+    img
+}
+
+/// A wooden fence, 128 x 64: a post in the middle of each 2 m tile and two rails across, weathered
+/// brown, the rest transparent. `v` from 0.1 m below the ground to the fence's top.
+pub fn wood_fence() -> Image {
+    let (w, h) = (128u32, 64u32);
+    let mut img = Image::new(w, h);
+    for y in 0..h {
+        for x in 0..w {
+            let (u, v) = ((x as f32 + 0.5) / w as f32, 1.0 - (y as f32 + 0.5) / h as f32);
+            let grain = 0.8 + 0.2 * hash(x / 3, y, 93);
+            let wood = |k: f32| {
+                let k = k * grain;
+                [(128.0 * k) as u8, (96.0 * k) as u8, (66.0 * k) as u8, 255]
+            };
+            let c = if (u - 0.5).abs() < 0.035 {
+                wood(0.85)
+            } else if (0.42..0.52).contains(&v) || (0.84..0.95).contains(&v) {
+                wood(1.0)
+            } else {
+                [0, 0, 0, 0]
+            };
+            img.put(x, y, c);
+        }
+    }
+    img
+}
+
 /// A guardrail, 128 x 64: a galvanised W-beam along the top and a post in the middle of each tile,
 /// the rest transparent (alpha 0) for alpha testing. `u` runs along the rail, a tile every 2 m;
 /// `v` from 0.15 m below the road (bottom) to 0.85 m above it (top).

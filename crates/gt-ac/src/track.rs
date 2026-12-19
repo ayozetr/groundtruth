@@ -70,10 +70,16 @@ fn ac_name(m: &Mesh, counters: &mut HashMap<Kind, usize>) -> (String, String) {
         Kind::Marking => (format!("MARKING_{k:03}"), "paint"),
         // No leading digit: seen, not solid. Drawn from the sign atlas (its image).
         Kind::Sign => (format!("SIGNS_{k:03}"), "roof"),
-        // Solid, and seen: a rail or a stone wall.
+        // Solid, and seen: a rail, a stone wall, a fence or a hedge.
         Kind::Barrier => (
             format!("1WALL_{}", m.name.to_ascii_uppercase()),
-            if m.style == 0 { "rail" } else { "stone" },
+            match m.style {
+                0 => "rail",
+                2 => "wire_fence",
+                3 => "wood_fence",
+                4 => "hedge",
+                _ => "stone",
+            },
         ),
         // Solid, and seen: bridges.
         Kind::Structure => (format!("1WALL_{}", m.name.to_ascii_uppercase()), "concrete"),
@@ -125,6 +131,15 @@ fn materials(images: &[gt_mesh::Image]) -> (Vec<(String, Vec<u8>)>, Vec<Material
         ),
         ("stone_wall.dds".to_string(), dds::encode_dxt1(&textures::stone_wall())),
         ("concrete.dds".to_string(), dds::encode_dxt1(&textures::concrete())),
+        (
+            "wire_fence.dds".to_string(),
+            dds::encode_dxt1(&gt_track::sprites::wire_fence()),
+        ),
+        (
+            "wood_fence.dds".to_string(),
+            dds::encode_dxt1(&gt_track::sprites::wood_fence()),
+        ),
+        ("hedge.dds".to_string(), dds::encode_dxt1(&textures::hedge())),
     ];
     let mut materials = vec![
         Material::per_pixel("road", "road.dds", 0.35, 0.42, 0.06, 28.0),
@@ -141,6 +156,9 @@ fn materials(images: &[gt_mesh::Image]) -> (Vec<(String, Vec<u8>)>, Vec<Material
         Material::per_pixel_cutout("rail", "guardrail.dds", 0.4, 0.5, 0.3, 30.0),
         Material::per_pixel("stone", "stone_wall.dds", 0.4, 0.5, 0.01, 8.0),
         Material::per_pixel("concrete", "concrete.dds", 0.4, 0.5, 0.03, 10.0),
+        Material::per_pixel_cutout("wire_fence", "wire_fence.dds", 0.4, 0.5, 0.3, 30.0),
+        Material::per_pixel_cutout("wood_fence", "wood_fence.dds", 0.4, 0.5, 0.02, 10.0),
+        Material::per_pixel("hedge", "hedge.dds", 0.36, 0.44, 0.005, 12.0),
     ];
     for (i, img) in images.iter().enumerate() {
         let name = ortho_material(i);
