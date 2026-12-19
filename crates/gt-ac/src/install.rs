@@ -174,6 +174,56 @@ pub fn install(track: &Path, ac: &Path) -> Result<PathBuf> {
     Ok(dest)
 }
 
+/// The Groundtruth tracks installed in AC: folder name and the name the game shows, by name.
+pub fn installed(ac: &Path) -> Vec<(String, String)> {
+    let mut out: Vec<(String, String)> = std::fs::read_dir(ac.join("content").join("tracks"))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|e| e.path())
+        .filter(|d| d.join(MARKER).is_file())
+        .filter_map(|d| {
+            let id = d.file_name()?.to_str()?.to_string();
+            // Half-done installs and the copies they leave aside start with a dot.
+            if id.starts_with('.') {
+                return None;
+            }
+            let name = ui_name(&d).unwrap_or_else(|| id.clone());
+            Some((id, name))
+        })
+        .collect();
+    out.sort_by_key(|a| a.1.to_lowercase());
+    out
+}
+
+/// The name in a track's `ui/ui_track.json`, or its first layout's.
+fn ui_name(track: &Path) -> Option<String> {
+    let ui = track.join("ui");
+    let mut files = vec![ui.join("ui_track.json")];
+    let mut layouts: Vec<PathBuf> = std::fs::read_dir(&ui).ok()?.flatten().map(|e| e.path()).collect();
+    layouts.sort();
+    files.extend(layouts.into_iter().map(|d| d.join("ui_track.json")));
+    files.iter().find_map(|f| {
+        let v: serde_json::Value = serde_json::from_slice(&std::fs::read(f).ok()?).ok()?;
+        v.get("name")?.as_str().map(str::to_string)
+    })
+}
+
+/// Removes the Groundtruth track `id` from AC: only a folder of ours, named plainly.
+pub fn uninstall(ac: &Path, id: &str) -> Result<()> {
+    ensure!(
+        !id.is_empty() && !id.starts_with('.') && !id.contains(['/', '\\']),
+        "{id:?} is not a track's folder name"
+    );
+    let dir = ac.join("content").join("tracks").join(id);
+    ensure!(
+        dir.join(MARKER).is_file(),
+        "{} wasn't made by Groundtruth; not touching it",
+        dir.display()
+    );
+    std::fs::remove_dir_all(&dir).with_context(|| format!("removing {} (is Assetto Corsa running?)", dir.display()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -194,6 +244,27 @@ mod tests {
         let d = std::env::temp_dir().join(format!("gt-install-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         d
+    }
+
+    #[test]
+    fn lists_and_removes_only_its_own_tracks() {
+        let ac = scratch("list");
+        let tracks = ac.join("content/tracks");
+        for (id, ours) in [("gt_a", true), ("ks_other", false), (".gt_a.old", true)] {
+            std::fs::create_dir_all(tracks.join(id).join("ui")).unwrap();
+            if ours {
+                std::fs::write(tracks.join(id).join(MARKER), "groundtruth").unwrap();
+            }
+        }
+        std::fs::write(tracks.join("gt_a/ui/ui_track.json"), r#"{"name":"Las Tablas"}"#).unwrap();
+        assert_eq!(installed(&ac), vec![("gt_a".to_string(), "Las Tablas".to_string())]);
+        assert!(uninstall(&ac, "ks_other").is_err());
+        assert!(uninstall(&ac, "../ks_other").is_err());
+        assert!(tracks.join("ks_other").is_dir());
+        uninstall(&ac, "gt_a").unwrap();
+        assert!(!tracks.join("gt_a").exists());
+        assert!(installed(&ac).is_empty());
+        let _ = std::fs::remove_dir_all(&ac);
     }
 
     #[test]

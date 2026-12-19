@@ -22,7 +22,14 @@ first time and then kept in a cache.
 The app follows the system's language (Spanish for any Spanish locale, English otherwise) unless
 another is picked in its settings.
 
-A rail on the left moves between **Your stages** and **Settings**, with the version at its foot.
+A rail on the left moves between **Your stages**, **Installed** and **Settings**, with the version
+at its foot.
+
+**Installed** lists the Groundtruth tracks in Assetto Corsa and in EVO. "Remove" asks again, then
+takes the track out of its game: in AC its folder goes (only folders Groundtruth made); in EVO its
+kept copy goes and the game's package is put back together with the rest, so EVO must be closed.
+Your stage stays in **Your stages**, to build or install again.
+
 The settings hold:
 
 - **Language**: automatic (the system's), Spanish or English; it changes at once.

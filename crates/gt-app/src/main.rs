@@ -9,6 +9,7 @@ mod building;
 mod draw;
 mod editor;
 mod home;
+mod installed;
 mod jobs;
 mod library;
 mod result;

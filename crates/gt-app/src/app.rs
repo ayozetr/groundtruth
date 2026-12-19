@@ -26,6 +26,7 @@ pub enum Screen {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HomeTab {
     Stages,
+    Installed,
     Settings,
 }
 
@@ -71,6 +72,8 @@ pub struct App {
     /// The settings' folder fields as typed (AC, EVO, tracks, downloads), and what the last
     /// change said.
     pub typed: crate::settings::Typed,
+    /// The installed tracks' page.
+    pub installed: crate::installed::State,
     /// The pace note picked in the roadbook.
     pub note: Option<usize>,
     /// The waypoint under the pointer, and the one being dragged.
@@ -153,6 +156,7 @@ impl App {
             tab: SideTab::Points,
             home_tab: HomeTab::Stages,
             typed: Default::default(),
+            installed: Default::default(),
             note: None,
             hover_point: None,
             dragging: None,

@@ -1,4 +1,4 @@
-//! Home: a side rail to move between your stages and the settings; your stages as small map
+//! Home: a side rail to move between your stages, the installed tracks and the settings; your stages as small map
 //! sheets, newest first, and a blank sheet to start another.
 
 use crate::app::{App, HomeTab};
@@ -12,9 +12,10 @@ const GAP: f32 = 18.0;
 
 pub fn show(app: &mut App, ui: &mut egui::Ui) {
     rail(app, ui);
-    if app.home_tab == HomeTab::Settings {
-        crate::settings::show(app, ui);
-        return;
+    match app.home_tab {
+        HomeTab::Settings => return crate::settings::show(app, ui),
+        HomeTab::Installed => return crate::installed::show(app, ui),
+        HomeTab::Stages => {}
     }
     let mut open: Option<Stage> = None;
     egui::CentralPanel::default()
@@ -297,7 +298,7 @@ fn confirm_delete(app: &mut App, ctx: &egui::Context) {
     }
 }
 
-/// The side rail: the app's name, its two pages, and the version at the foot.
+/// The side rail: the app's name, its pages, and the version at the foot.
 fn rail(app: &mut App, ui: &mut egui::Ui) {
     egui::Panel::left("rail")
         .exact_size(210.0)
@@ -313,6 +314,7 @@ fn rail(app: &mut App, ui: &mut egui::Ui) {
             ui.add_space(18.0);
             for (tab, es, en) in [
                 (HomeTab::Stages, "Tus tramos", "Your stages"),
+                (HomeTab::Installed, "Instaladas", "Installed"),
                 (HomeTab::Settings, "Ajustes", "Settings"),
             ] {
                 let on = app.home_tab == tab;
@@ -340,6 +342,8 @@ fn rail(app: &mut App, ui: &mut egui::Ui) {
                 response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, on, label));
                 if response.clicked() {
                     app.home_tab = tab;
+                    // What's installed may have changed since the page was last open.
+                    app.installed.stale = true;
                 }
                 ui.add_space(4.0);
             }

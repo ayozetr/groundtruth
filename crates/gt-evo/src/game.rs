@@ -313,6 +313,41 @@ pub fn rebuild(game: &Game) -> Result<PathBuf> {
     Ok(content)
 }
 
+/// The Groundtruth tracks kept for the game (installed, or to be at the next install), by name.
+pub fn installed(game: &Game) -> Vec<Registration> {
+    let store = game.store();
+    let mut regs: Vec<Registration> = std::fs::read_dir(&store)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|e| {
+            let name = e.file_name().to_str()?.to_string();
+            let id = name.strip_suffix(&format!(".{REGISTRATION_EXT}"))?.to_string();
+            store.join(format!("{id}.kspkg")).is_file().then_some(())?;
+            serde_json::from_slice(&std::fs::read(e.path()).ok()?).ok()
+        })
+        .collect();
+    regs.sort_by_key(|r| r.name.to_lowercase());
+    regs
+}
+
+/// Takes the Groundtruth track `id` out of the game: forgets its kept package and puts the rest
+/// back into `content.kspkg` (or the file as shipped, if it was the last).
+pub fn uninstall(game: &Game, id: &str) -> Result<()> {
+    ensure!(
+        !id.is_empty() && !id.starts_with('.') && !id.contains(['/', '\\']),
+        "{id:?} is not a track id"
+    );
+    ensure!(cfg!(test) || !running(), "Assetto Corsa EVO is running: close it first");
+    let store = game.store();
+    let reg = store.join(format!("{id}.{REGISTRATION_EXT}"));
+    ensure!(reg.is_file(), "{id} isn't installed");
+    std::fs::remove_file(&reg)?;
+    let _ = std::fs::remove_file(store.join(format!("{id}.kspkg")));
+    rebuild(game)?;
+    Ok(())
+}
+
 /// Takes every Groundtruth track out of `content.kspkg` again (they stay kept, to install again).
 /// Returns whether there was anything to undo.
 pub fn unpatch(game: &Game) -> Result<bool> {

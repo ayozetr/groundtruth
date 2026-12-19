@@ -138,6 +138,44 @@ fn the_settings_hold_the_links_the_language_and_the_folders() {
 }
 
 #[test]
+fn installed_tracks_are_listed_and_removed_after_a_yes() {
+    let (_turn, dir) = fresh_data();
+    let ac = dir.join("ac");
+    let track = ac.join("content/tracks/gt_tablas");
+    std::fs::create_dir_all(track.join("ui")).unwrap();
+    std::fs::write(track.join(gt_ac::install::MARKER), "groundtruth").unwrap();
+    std::fs::write(track.join("ui/ui_track.json"), r#"{"name":"Las Tablas"}"#).unwrap();
+    std::fs::create_dir_all(ac.join("content/tracks/ks_other")).unwrap();
+    let mut h = harness(Env {
+        ac: Some(ac.clone()),
+        ..offline()
+    });
+    h.run();
+    h.get_by_label("Installed").click();
+    h.run();
+    h.get_by_label("Las Tablas");
+    // EVO isn't on this machine.
+    h.get_by_label("Not found. Pick its folder in Settings.");
+    h.get_by_label("Remove").click();
+    h.run();
+    // Nothing goes before the yes.
+    assert!(track.is_dir());
+    h.get_by_label("Yes, remove").click();
+    for _ in 0..50 {
+        h.run();
+        if app(&mut h).installed.working.is_none() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    h.run();
+    assert!(!track.exists());
+    assert!(ac.join("content/tracks/ks_other").is_dir());
+    h.get_by_label("Removed: Las Tablas.");
+    h.get_by_label("None yet.");
+}
+
+#[test]
 fn a_new_stage_opens_the_editor_with_its_legend() {
     let (_turn, _) = fresh_data();
     let mut h = harness(offline());

@@ -56,6 +56,7 @@ The work towards 0.1.
   (Spain) or OpenTopoMap, with place search, vias, dragging and undo; the roadbook with its height
   profile, exportable as text; the legend of what the track has; building with progress and cancel;
   installing in AC or EVO.
+- Installed tracks in the app: Groundtruth's tracks in AC and EVO, each removable after a yes.
 - A side rail between your stages and the settings: language (the system's, Spanish or English),
   the games' folders when Steam doesn't list them and where tracks and downloads go, each picked
   in the system's folder dialog or typed; the version, the source, the author and Ko-fi.
