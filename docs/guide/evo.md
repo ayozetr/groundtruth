@@ -63,6 +63,9 @@ Under `content\tracks\<id>\`:
   over them, modulated by them: the detail stays sharp up close and takes the photo's colours (a
   photo alone, seen nearly edge-on from the driver's seat, looks smeared). Read from the user's
   game at build time, never shipped.
+- **Banks** too steep for the photo are the same sand projected from the world on every side
+  (through the UVs, draped from above, it streaked down the slopes), tinted with the photo's mean
+  colour there; one material per colour, rounded to 16 levels a channel.
 - **Buildings**: facades in three plain colours and grey roofs, each a small texture of our own
   on the same material as the photos.
 - **Cameras in the menus**: every event adds the game's own camera sequence around the car (as

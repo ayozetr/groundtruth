@@ -228,6 +228,47 @@ fn colour_material(root: &str, name: &str) -> String {
     format!("{root}\\materials\\{name}.material")
 }
 
+/// A bank's material, by its tint rounded to 16 levels a channel (so banks share them).
+fn bank_material(root: &str, tint: [u8; 3]) -> String {
+    let q = tint.map(|c| c >> 4);
+    format!("{root}\\materials\\bank_{:x}{:x}{:x}.material", q[0], q[1], q[2])
+}
+
+/// A bank's material data: the game's sand, whole, projected from the world on every side instead
+/// of through the UVs (draped from above, they streak down a slope), in the photo's colour there.
+fn bank_material_data(tint: [u8; 3], base: &Value) -> Value {
+    let mut m = base.clone();
+    if let Some(o) = m.as_object_mut() {
+        o.remove("baseMaterialPath");
+    }
+    // The rounded colour, from sRGB to linear, brightened for the sand's own pale texture under it.
+    let lin = |c: u8| {
+        let v = ((c >> 4) as f32 * 16.0 + 8.0) / 255.0;
+        let l = if v <= 0.04045 {
+            v / 12.92
+        } else {
+            ((v + 0.055) / 1.055).powf(2.4)
+        };
+        (l * 1.3).min(1.0)
+    };
+    let f = |v: f32| json!({ "asFloat": v });
+    for (k, v) in [
+        (
+            "Base_Basecolor",
+            json!({ "asVector4": { "x": lin(tint[0]), "y": lin(tint[1]), "z": lin(tint[2]), "w": 1.0 } }),
+        ),
+        ("Base_Triplanar", f(1.0)),
+        ("Base_WorldAlign", f(1.0)),
+        (
+            "Base_TriplanarScale",
+            json!({ "asVector3": { "x": 0.5, "y": 0.5, "z": 0.5 } }),
+        ),
+    ] {
+        m["variables"][k] = v;
+    }
+    m
+}
+
 fn ortho_material(root: &str, i: usize) -> String {
     format!("{root}\\materials\\ortho_{i:03}.material")
 }
@@ -637,6 +678,22 @@ impl Package {
             ));
         }
 
+        // Banks: one material for each colour they come in.
+        let tints: std::collections::BTreeSet<[u8; 3]> = t
+            .meshes
+            .iter()
+            .filter(|m| m.kind == Kind::Terrain && m.image.is_none())
+            .filter_map(|m| m.tint.map(|c| c.map(|v| v & 0xf0)))
+            .collect();
+        if let Some(g) = ground_base {
+            for c in &tints {
+                files.push((
+                    bank_material(&root, *c),
+                    enc("MaterialData", bank_material_data(*c, g))?,
+                ));
+            }
+        }
+
         // Meshes and their actors.
         let mut actors = Vec::new();
         let (mut lo, mut hi) = ([f32::MAX; 3], [f32::MIN; 3]);
@@ -652,6 +709,9 @@ impl Package {
                 // Facades in their colours, roofs in theirs (the game's sand made them all alike).
                 (Kind::Building, None) => colour_material(&root, &format!("facade_{}", m.style.min(2))),
                 (Kind::Roof, None) => colour_material(&root, "roof"),
+                (Kind::Terrain, None) if ground_base.is_some() && m.tint.is_some() => {
+                    bank_material(&root, m.tint.unwrap_or_default())
+                }
                 _ => format!("{root}\\materials\\{}.material", base.0),
             };
             let (data, mlo, mhi) = mesh_data(m, &material, visible);
@@ -1102,6 +1162,22 @@ pub fn registry(schemas: &Schemas, tables: [&[u8]; 3], regs: &[Registration]) ->
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_bank_is_the_sand_projected_from_the_world_in_the_photos_colour() {
+        let base = json!({ "materialType": "UberBiplanarMaterial", "baseMaterialPath": "x",
+                           "variables": { "Base_Triplanar": { "asFloat": 0.0 } } });
+        let m = bank_material_data([200, 40, 40], &base);
+        assert!(m.get("baseMaterialPath").is_none());
+        assert_eq!(m["variables"]["Base_Triplanar"]["asFloat"], 1.0);
+        let c = &m["variables"]["Base_Basecolor"]["asVector4"];
+        assert!(
+            c["x"].as_f64().unwrap() > 4.0 * c["y"].as_f64().unwrap(),
+            "red stays red: {c}"
+        );
+        // Near colours share a material.
+        assert_eq!(bank_material("r", [200, 40, 40]), bank_material("r", [207, 47, 33]));
+    }
 
     #[test]
     fn countries_by_name_then_by_place() {

@@ -53,6 +53,9 @@ pub struct Mesh {
     /// A look within the kind, for exporters that offer several (building facades: 0, 1, 2;
     /// terrain: 1 for banks too steep for a photo, 2 for the far ground, seen and not solid).
     pub style: u8,
+    /// A colour for the whole mesh (sRGB), for exporters that can tint a material: a bank takes
+    /// the mean colour of the photo it was cut from.
+    pub tint: Option<[u8; 3]>,
 }
 
 impl Mesh {
@@ -70,6 +73,7 @@ impl Mesh {
             image: None,
             view_distance: None,
             style: 0,
+            tint: None,
         }
     }
 

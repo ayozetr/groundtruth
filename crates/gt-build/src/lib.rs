@@ -150,6 +150,21 @@ pub enum OrthoSource {
 /// Fetches an orthophoto for each terrain tile and maps it onto the tile: the image covers the
 /// tile's latitude-longitude box and each vertex's UV comes from its own coordinates, so the
 /// photo lies where it was taken. Returns the images, indexed by `Mesh::image`.
+/// An image's mean colour at these UVs.
+fn mean_colour(img: &Image, uvs: &[[f32; 2]]) -> [u8; 3] {
+    let mut sum = [0u64; 3];
+    for uv in uvs {
+        let x = ((uv[0].clamp(0.0, 1.0) * (img.width - 1) as f32) as usize).min(img.width as usize - 1);
+        let y = ((uv[1].clamp(0.0, 1.0) * (img.height - 1) as f32) as usize).min(img.height as usize - 1);
+        let k = (y * img.width as usize + x) * 4;
+        for c in 0..3 {
+            sum[c] += img.rgba[k + c] as u64;
+        }
+    }
+    let n = uvs.len().max(1) as u64;
+    sum.map(|s| (s / n) as u8)
+}
+
 /// Metres per photo pixel on the far ground.
 const FAR_PHOTO_RES: f64 = 4.0;
 
@@ -703,8 +718,13 @@ pub fn build(o: &Options, plan: Plan, progress: &mut dyn FnMut(Event)) -> Result
     if !images.is_empty() {
         let steep: Vec<Mesh> = ground
             .iter_mut()
-            .filter(|m| m.image.is_some())
-            .filter_map(|m| terrain::split_steep(m, terrain::PHOTO_MAX_SLOPE_DEG))
+            .filter_map(|m| {
+                let img = &images[m.image?];
+                let mut s = terrain::split_steep(m, terrain::PHOTO_MAX_SLOPE_DEG)?;
+                // The photo's colours there, stretched or not, are still the bank's.
+                s.tint = Some(mean_colour(img, &s.uvs));
+                Some(s)
+            })
             .collect();
         ground.extend(steep);
     }
