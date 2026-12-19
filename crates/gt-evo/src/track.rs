@@ -365,6 +365,32 @@ fn ground_photo_material_data(texture: &str, base: &Value) -> Value {
     m
 }
 
+/// The game's road material, [`ASPHALT_BASE`].
+pub const ASPHALT_BASE: &str = "content\\tracks\\common_assets\\materials\\asphalt_old.material";
+
+/// The game's materials ours are copied from: [`PHOTO_BASE`] for photos and colours,
+/// [`GROUND_BASE`] for the ground and [`ASPHALT_BASE`] for the road. Any of them missing, ours
+/// fall back to thin materials standing on the game's.
+#[derive(Debug, Clone, Default)]
+pub struct Bases {
+    pub photo: Option<Value>,
+    pub ground: Option<Value>,
+    pub asphalt: Option<Value>,
+}
+
+/// Our asphalt: the game's [`ASPHALT_BASE`], whole, without its green layer: old tyre marks and
+/// dirt, read along a second set of UVs our roads don't have. Our vertex colours are all white, so
+/// every layer shows at full strength, and that one is the likely source of the reddish-brown
+/// patches seen on our roads.
+fn asphalt_material_data(base: &Value) -> Value {
+    let mut m = base.clone();
+    if let Some(o) = m.as_object_mut() {
+        o.remove("baseMaterialPath");
+    }
+    m["variables"]["Green_Enable"] = json!({ "asFloat": 0.0 });
+    m
+}
+
 /// A package's files and what lists it in the game.
 pub struct Package {
     pub id: String,
@@ -613,14 +639,9 @@ fn gate_quad(gate: &[Pose; 2], depth: f32) -> Value {
 }
 
 impl Package {
-    /// `photo_base` and `ground_base`: the game's [`PHOTO_BASE`] and [`GROUND_BASE`] materials as
-    /// JSON, read from the user's game (see [`ortho_material_data`], [`ground_photo_material_data`]).
-    pub fn build(
-        t: &Track,
-        schemas: &Schemas,
-        photo_base: Option<&Value>,
-        ground_base: Option<&Value>,
-    ) -> Result<Self> {
+    /// `bases`: the game's own materials ours are copied from, where they could be read.
+    pub fn build(t: &Track, schemas: &Schemas, bases: &Bases) -> Result<Self> {
+        let (photo_base, ground_base) = (bases.photo.as_ref(), bases.ground.as_ref());
         let id = &t.id;
         let root = root(id);
         let enc = |name: &str, v: Value| -> Result<Vec<u8>> { schemas.encode(name, v) };
@@ -629,10 +650,13 @@ impl Package {
         // Materials: thin ones of our own, each standing on one of the game's.
         for (base, kind) in [ASPHALT, GRASS, SAND] {
             let path = format!("{root}\\materials\\{base}.material");
-            let data = json!({
-                "materialType": kind,
-                "baseMaterialPath": format!("content\\tracks\\common_assets\\materials\\{base}.material"),
-            });
+            let data = match &bases.asphalt {
+                Some(a) if base == ASPHALT.0 => asphalt_material_data(a),
+                _ => json!({
+                    "materialType": kind,
+                    "baseMaterialPath": format!("content\\tracks\\common_assets\\materials\\{base}.material"),
+                }),
+            };
             files.push((path, enc("MaterialData", data)?));
         }
 
@@ -1166,6 +1190,19 @@ pub fn registry(schemas: &Schemas, tables: [&[u8]; 3], regs: &[Registration]) ->
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn our_asphalt_is_the_games_whole_without_the_marks_layer() {
+        let base = json!({
+            "materialType": "UberBiplanarMaterial",
+            "baseMaterialPath": "x.material",
+            "variables": { "Green_Enable": { "asFloat": 1.0 }, "Red_Enable": { "asFloat": 1.0 } },
+        });
+        let m = asphalt_material_data(&base);
+        assert!(m.get("baseMaterialPath").is_none());
+        assert_eq!(m["variables"]["Green_Enable"]["asFloat"], 0.0);
+        assert_eq!(m["variables"]["Red_Enable"]["asFloat"], 1.0);
+    }
 
     #[test]
     fn a_bank_is_the_sand_projected_from_the_world_in_the_photos_colour() {

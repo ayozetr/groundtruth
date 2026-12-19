@@ -42,8 +42,11 @@ Under `content\tracks\<id>\`:
 ## Looks: the game's own
 
 - **Materials**: road, grass and gravel stand on the game's shared world-projected materials
-  (`asphalt_old`, `grass`, `sand`), so they need no textures of ours. The painted lines are
-  meshes of their own on a plain off-white material.
+  (`asphalt_old`, `grass`, `sand`), so they need no textures of ours. The asphalt is a whole copy
+  of `asphalt_old` with its green layer off: that layer lays old tyre marks and dirt along a second
+  set of UVs our roads don't have, and our vertex colours (all white) show every layer at full
+  strength, so it likely made the reddish-brown patches. The painted lines are meshes of their own
+  on a plain off-white material.
 - **Orthophotos**: each a BC1 texture in the game's tiled form (every mip cut into 64 KiB tiles
   of 512 × 256 texels, row by row), with a material standing on a plain textured one of the game's,
   our image as its colour and its other maps off.

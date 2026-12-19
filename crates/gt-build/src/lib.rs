@@ -1142,10 +1142,7 @@ pub fn build(o: &Options, plan: Plan, progress: &mut dyn FnMut(Event)) -> Result
                 let game = gt_evo::game::Game::find()
                     .ok_or_else(|| anyhow::anyhow!("Assetto Corsa EVO wasn't found in any Steam library"))?;
                 let schemas = gt_evo::schema::Schemas::from_program(&game.schemas)?;
-                // A failure to read it only costs sharpness: the thin materials still work.
-                let photo_base = game.photo_base(&schemas).ok();
-                let ground_base = game.material(&schemas, gt_evo::track::GROUND_BASE).ok();
-                let pkg = gt_evo::track::Package::build(&track, &schemas, photo_base.as_ref(), ground_base.as_ref())?;
+                let pkg = gt_evo::track::Package::build(&track, &schemas, &game.bases(&schemas))?;
                 let (kspkg, _) = gt_evo::game::write(&pkg, &o.out)?;
                 say!(
                     Evo,

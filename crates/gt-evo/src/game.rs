@@ -68,6 +68,16 @@ impl Game {
     }
 
     /// The game's material our photos stand on, as JSON (read from its own package, never shipped).
+    /// The game's materials ours are copied from; any that can't be read is left out, which
+    /// costs looks, not the track.
+    pub fn bases(&self, schemas: &Schemas) -> crate::track::Bases {
+        crate::track::Bases {
+            photo: self.photo_base(schemas).ok(),
+            ground: self.material(schemas, crate::track::GROUND_BASE).ok(),
+            asphalt: self.material(schemas, crate::track::ASPHALT_BASE).ok(),
+        }
+    }
+
     pub fn photo_base(&self, schemas: &Schemas) -> Result<serde_json::Value> {
         self.material(schemas, track::PHOTO_BASE)
     }

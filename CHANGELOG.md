@@ -44,7 +44,8 @@ The work towards 0.1.
   Driven in the game: listed in the menus, loads, starts on the grid, minimap and menu camera.
 - EVO looks: the ground photos under the game's own sand detail, which takes their colours;
   banks too steep for a photo in the same sand projected from the world, tinted with the photo;
-  photos loaded whole; buildings in their three facade colours.
+  photos loaded whole; buildings in their three facade colours; the road without the game's
+  tyre-mark layer, which needs UVs our roads don't have.
 - A neutral glTF and JSON of every track.
 
 ### App
