@@ -12,6 +12,10 @@ pub enum PropKind {
     Guardrail,
     /// A section of dry-stone wall, as a guardrail.
     StoneWall,
+    /// A stop sign standing at `pos`, its face looking `heading`.
+    Stop,
+    /// A give-way sign, as a stop.
+    GiveWay,
     /// A tree standing at `pos`, `length` metres tall, turned `heading` about the vertical.
     Tree,
 }

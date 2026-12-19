@@ -298,6 +298,79 @@ fn around_query(route: &[LatLon], margin_m: f64, select: &str) -> String {
     )
 }
 
+/// A sign OSM maps as a node: a stop or give-way line, or a milestone with its distance.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SignNode {
+    pub pos: LatLon,
+    pub kind: SignKind,
+    /// A milestone's distance as shown on it (whole kilometres), if mapped.
+    pub label: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SignKind {
+    Stop,
+    GiveWay,
+    Milestone,
+}
+
+pub fn signs_query(route: &[LatLon], margin_m: f64) -> String {
+    around_query(route, margin_m, "node[\"highway\"~\"^(stop|give_way|milestone)$\"]")
+}
+
+/// Stops, give-ways and milestones within `margin_m` of the route.
+pub fn fetch_signs(client: &Client, route: &[LatLon], margin_m: f64) -> Result<Vec<SignNode>> {
+    let body = client.post_form(
+        "overpass",
+        OVERPASS_URLS,
+        &[("data", &signs_query(route, margin_m))],
+        reject,
+    )?;
+    parse_signs(&body)
+}
+
+pub fn parse_signs(json: &[u8]) -> Result<Vec<SignNode>> {
+    #[derive(Deserialize)]
+    struct Answer {
+        elements: Vec<Node>,
+    }
+    #[derive(Deserialize)]
+    struct Node {
+        #[serde(default)]
+        lat: Option<f64>,
+        #[serde(default)]
+        lon: Option<f64>,
+        #[serde(default)]
+        tags: HashMap<String, String>,
+    }
+    let answer: Answer = serde_json::from_slice(json).context("parsing the Overpass answer")?;
+    Ok(answer
+        .elements
+        .into_iter()
+        .filter_map(|n| {
+            let kind = match n.tags.get("highway")?.as_str() {
+                "stop" => SignKind::Stop,
+                "give_way" => SignKind::GiveWay,
+                "milestone" => SignKind::Milestone,
+                _ => return None,
+            };
+            // "12", "12.3", "12,3" or "12 km": the whole kilometres.
+            let label = n.tags.get("distance").or_else(|| n.tags.get("pk")).and_then(|d| {
+                let whole: String = d.trim().chars().take_while(|c| c.is_ascii_digit()).collect();
+                (!whole.is_empty() && whole.len() <= 4).then_some(whole)
+            });
+            if kind == SignKind::Milestone && label.is_none() {
+                return None;
+            }
+            Some(SignNode {
+                pos: LatLon::new(n.lat?, n.lon?),
+                kind,
+                label,
+            })
+        })
+        .collect())
+}
+
 /// Buildings within `margin_m` of the route (outer ways only; multipolygon relations are left out).
 pub fn fetch_buildings(client: &Client, route: &[LatLon], margin_m: f64) -> Result<Vec<Building>> {
     let body = client.post_form(
@@ -322,6 +395,23 @@ pub fn fetch_buildings(client: &Client, route: &[LatLon], margin_m: f64) -> Resu
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn signs_are_read_with_their_distances() {
+        let json = br#"{"elements":[
+            {"type":"node","id":1,"lat":28.1,"lon":-16.1,"tags":{"highway":"stop"}},
+            {"type":"node","id":2,"lat":28.2,"lon":-16.2,"tags":{"highway":"give_way","direction":"forward"}},
+            {"type":"node","id":3,"lat":28.3,"lon":-16.3,"tags":{"highway":"milestone","distance":"12,4"}},
+            {"type":"node","id":4,"lat":28.4,"lon":-16.4,"tags":{"highway":"milestone"}},
+            {"type":"node","id":5,"lat":28.5,"lon":-16.5,"tags":{"highway":"crossing"}}
+        ]}"#;
+        let s = parse_signs(json).unwrap();
+        assert_eq!(s.len(), 3, "a milestone without a number and other nodes are left out");
+        assert_eq!(s[0].kind, SignKind::Stop);
+        assert_eq!(s[1].kind, SignKind::GiveWay);
+        assert_eq!((s[2].kind, s[2].label.as_deref()), (SignKind::Milestone, Some("12")));
+        assert!(signs_query(&[LatLon::new(28.0, -16.0)], 150.0).contains("milestone"));
+    }
 
     #[test]
     fn parses_nodes_and_ways() {

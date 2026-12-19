@@ -36,7 +36,7 @@ The app follows the system's language: Spanish for any Spanish locale, English o
    would call it: distance from the start gate, grade (1 tightest to 6 open), side, and the gap to
    the next. Click one to see it on the map. "Export to text…" saves it as a text file.
 4. **Choose what the track has** in the legend on the map: one direction or both, whether the AI
-   takes a racing line, buildings and how far out, trees and how far out, guardrails and walls,
+   takes a racing line, buildings and how far out, trees and how far out, guardrails, walls and signs,
    the roads at the junctions, the aerial photo (Spain), how far the ground reaches, and, when Assetto Corsa EVO is installed,
    an EVO package as well. Hairpins tighter than 15 m are pointed out.
 5. **Build it.** Each step shows as it runs, with its progress; "Cancel" stops it at the next step.
@@ -84,7 +84,7 @@ groundtruth inspect tracks/gt_carretera_de_la_esperanza/gt_carretera_de_la_esper
 | `--ortho`, `--ortho-res` | `auto`, 0.5 | Aerial photo in Spain, metres per pixel |
 | `--trees`, `--tree-spacing`, `--tree-reach` | `auto`, 7, 120 | Trees where the land cover is forest |
 | `--buildings`, `--building-reach` | `auto`, 150 | Buildings from the Catastro (Spain) or OSM |
-| `--barriers` | `auto` | Guardrails where the ground drops, walls from OSM |
+| `--barriers` | `auto` | Guardrails where the ground drops, walls and signs from OSM |
 | `--side-roads` | `auto` | The first 40 m of every road meeting the stage |
 | `--out`, `--cache`, `--ac-dir` | | Output folder, cache folder, AC's folder if not found |
 

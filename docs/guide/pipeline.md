@@ -69,6 +69,12 @@ station, its surface. Everything else is built along this profile.
   level with the stage across the verge, then easing over 15 m onto the ground. Junctions within
   30 m of either end are left out. Trees and buildings keep off side roads, and guardrails stop
   short of their junctions.
+- **Signs**: stop, give-way and milestone nodes from OSM within the building reach. A stop or
+  give-way within 4 m of a side road stands on that side road's right for drivers coming up to the
+  stage, 0.8 m off its edge, facing them; one on no side road is left out (the stage is closed).
+  A milestone stands beyond the verge on the side it is mapped, facing along the stage, with its
+  whole kilometre on both faces. The faces are their real shapes in the geometry, coloured from an
+  atlas our code draws (letters and digits from a small pixel font).
 - **End walls**: invisible walls close the road at both ends.
 
 Besides meshes, the track carries **props**: guardrail and wall sections of about 4 m and every

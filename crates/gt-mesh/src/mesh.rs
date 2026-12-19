@@ -19,6 +19,9 @@ pub enum Kind {
     Wall,
     /// Trees: visual only, alpha-tested sprites.
     Tree,
+    /// Road signs: visual only, drawn from the track's sign atlas (`image`). Style 0 stops and
+    /// give-ways, 1 milestones.
+    Sign,
     /// Building walls: solid.
     Building,
     /// Building roofs: visual only.

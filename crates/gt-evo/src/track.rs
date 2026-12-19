@@ -81,6 +81,10 @@ fn look(m: &Mesh) -> Option<(&'static (&'static str, &'static str), Option<&'sta
         Kind::Barrier => (&SAND, Some("wall"), false),
         Kind::Building => (&SAND, Some("wall"), true),
         Kind::Roof => (&SAND, None, true),
+        // Stops and give-ways: the game's own signs stand in (props). Milestones: ours, with the
+        // sign atlas.
+        Kind::Sign if m.style == 0 => return None,
+        Kind::Sign => (&SAND, None, true),
         // Our tree sprites need a texture of their own: the game's pines stand in (props).
         Kind::Tree => return None,
     })
@@ -104,6 +108,16 @@ const GUARDRAIL_POST: Model = Model {
     mesh: "props\\guard_rails\\poles\\eifel\\grail_pole_lod_0.mesh",
     length: 0.0,
     height: 1.02,
+};
+const STOP_SIGN: Model = Model {
+    mesh: "props\\road_signs\\type_7\\206.mesh",
+    length: 0.0,
+    height: 4.19,
+};
+const GIVE_WAY_SIGN: Model = Model {
+    mesh: "props\\road_signs\\type_11\\205.mesh",
+    length: 0.0,
+    height: 3.19,
 };
 const STONE_WALL: Model = Model {
     mesh: "props\\barriers\\stone_wall_2\\stone_wall_2_lod0.mesh",
@@ -165,6 +179,16 @@ fn instances(props: &[gt_mesh::props::Prop]) -> std::collections::BTreeMap<(&'st
                     pos[2] + dir[2] * p.length / 2.0,
                 ];
                 put(&STONE_WALL, mid, along, [p.length / STONE_WALL.length * 1.02, h, 0.6]);
+            }
+            PropKind::Stop | PropKind::GiveWay => {
+                // The game's sign faces its local +z: turned so that looks along `heading`.
+                let face = dir[0].atan2(dir[2]).to_degrees();
+                let m = if p.kind == PropKind::Stop {
+                    &STOP_SIGN
+                } else {
+                    &GIVE_WAY_SIGN
+                };
+                put(m, pos, face, [1.0; 3]);
             }
             PropKind::Tree => {
                 let m = &PINES[k % 3 / 2];
@@ -491,7 +515,7 @@ impl Package {
                 continue;
             }
             let material = match (m.kind, m.image) {
-                (Kind::Terrain, Some(i)) => ortho_material(&root, i),
+                (_, Some(i)) => ortho_material(&root, i),
                 _ => format!("{root}\\materials\\{}.material", base.0),
             };
             let (data, mlo, mhi) = mesh_data(m, &material, visible);
@@ -950,5 +974,19 @@ mod prop_tests {
         assert!((rail.1[1] - 90.0).abs() < 1e-3, "{:?}", rail.1);
         assert!((rail.2[0] - 4.0 / GUARDRAIL.length).abs() < 1e-5);
         assert_eq!(sets.len(), 2, "a rail and its post");
+    }
+
+    #[test]
+    fn a_stop_facing_north_turns_the_game_sign_to_face_minus_z() {
+        // The game's sign faces its local +z; north is game -z: half a turn.
+        let p = Prop {
+            kind: PropKind::Stop,
+            pos: [0.0, 0.0, 0.0],
+            heading: std::f32::consts::FRAC_PI_2,
+            length: 0.0,
+        };
+        let sets = instances(&[p]);
+        let sign = &sets[&(STOP_SIGN.mesh, 0, 0)][0];
+        assert!((sign.1[1].abs() - 180.0).abs() < 1e-3, "{:?}", sign.1);
     }
 }

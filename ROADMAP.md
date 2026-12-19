@@ -13,7 +13,7 @@ Where Groundtruth is going. Nothing here has a date; the order is the likely one
 
 - **Assetto Corsa Rally**: an exporter for its stages (Unreal Engine 5; no official stage tools
   yet).
-- **Signs**: stops, give-ways and milestones where OSM maps them.
+- **More signs**: bend warnings and direction signs, from the roadbook and OSM.
 
 ## Later
 

@@ -659,7 +659,10 @@ fn legend(app: &mut App, ui: &mut egui::Ui) {
                     );
                 });
                 swatch_row(ui, theme::RAIL, |ui| {
-                    ui.checkbox(&mut s.barriers, t("Guardarraíles y muros", "Guardrails and walls"));
+                    ui.checkbox(
+                        &mut s.barriers,
+                        t("Guardarraíles, muros y señales", "Guardrails, walls and signs"),
+                    );
                 });
                 swatch_row(ui, theme::ROAD, |ui| {
                     ui.checkbox(

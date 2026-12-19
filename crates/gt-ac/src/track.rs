@@ -64,6 +64,8 @@ fn ac_name(m: &Mesh, counters: &mut HashMap<Kind, usize>) -> (String, String) {
             ["facade_0", "facade_1", "facade_2"][m.style as usize % 3],
         ),
         Kind::Roof => (format!("ROOF_{k:03}"), "roof"),
+        // No leading digit: seen, not solid. Drawn from the sign atlas (its image).
+        Kind::Sign => (format!("SIGNS_{k:03}"), "roof"),
         // Solid, and seen: a rail or a stone wall.
         Kind::Barrier => (
             format!("1WALL_{}", m.name.to_ascii_uppercase()),

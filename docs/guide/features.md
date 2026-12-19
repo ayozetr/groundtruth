@@ -25,6 +25,10 @@ Everything a Groundtruth track carries today, wherever the data allows. How each
 - The first 40 m of every road meeting the stage, so a junction looks like one: level with the
   stage across its verge, then down onto the ground; drivable, but off the track. Trees and
   buildings keep off them, and guardrails leave the junctions clear.
+- Road signs from OSM: stops and give-ways on the side roads where they are mapped, on the right
+  of drivers coming up to the stage and facing them; milestones beside the stage with their
+  kilometre on both faces. Drawn by our own code in AC; the game's own stop and give-way signs in
+  EVO.
 - TV replay cameras every ~220 m: beside the road on the outside of the bends, 3.5 m up, aimed
   back at the oncoming cars, kept out of buildings and trees.
 - Textures in DXT1 (AC); in EVO, the game's own materials and models (see [Assetto Corsa EVO](evo.md)).
@@ -38,4 +42,4 @@ Everything a Groundtruth track carries today, wherever the data allows. How each
 - In EVO, each direction as an A-to-B event, a time attack and a hot lap, with the game's own
   guardrails, stone walls, pines and start and finish arches.
 
-Not yet: signs. See the [roadmap](../../ROADMAP.md).
+Not yet: direction and warning signs. See the [roadmap](../../ROADMAP.md).

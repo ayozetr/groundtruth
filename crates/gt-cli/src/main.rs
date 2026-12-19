@@ -77,7 +77,8 @@ enum Command {
         /// Trees stand up to this far from the road, metres.
         #[arg(long, default_value_t = 120.0)]
         tree_reach: f64,
-        /// Guardrails where the ground drops beside the road, and walls from OSM: auto (yes), none.
+        /// Guardrails where the ground drops beside the road, walls and signs from OSM: auto (yes),
+        /// none.
         #[arg(long, value_enum, default_value = "auto")]
         barriers: Trees,
         /// The first metres of every road meeting the stage: auto (yes), none.

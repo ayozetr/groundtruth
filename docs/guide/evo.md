@@ -49,6 +49,8 @@ Under `content\tracks\<id>\`:
 - **Props**: the game's metal guardrail and its posts, its stone wall (cut down to 1.2 m) and its
   Aleppo and stone pines are placed as instances where our props stand, grouped by 250 m square.
   Our own barrier meshes and tree trunks stay, unseen, for collision.
+- **Signs**: stops and give-ways are the game's own signs, turned to face the way ours do;
+  milestones are our meshes with the sign atlas as a texture.
 - **Arches**: the game's inflatable arch over each start and finish line, as at its rally events.
 
 Nothing of the game's is copied: the package refers to its assets by path.

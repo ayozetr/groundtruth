@@ -195,7 +195,7 @@ pub const STAGES: [(&str, &str, &[Stage]); 9] = [
     ("Terreno", "Ground", &[Stage::Orthophoto, Stage::Geometry]),
     ("Edificios", "Buildings", &[Stage::Buildings]),
     ("Árboles", "Trees", &[Stage::Trees]),
-    ("Barreras", "Barriers", &[Stage::Barriers]),
+    ("Barreras y señales", "Barriers and signs", &[Stage::Barriers]),
     ("Cámaras", "Cameras", &[Stage::Cameras]),
     (
         "Assetto Corsa",
@@ -283,7 +283,18 @@ fn event_in(lang: Lang, e: &Event) -> String {
             Some(n) => format!("{n} árboles"),
             None => t.into(),
         },
+        Stage::Barriers if t.starts_with("asking Overpass for signs") => "Pidiendo las señales a OpenStreetMap".into(),
         Stage::Barriers if t.starts_with("asking") => "Pidiendo los muros a OpenStreetMap".into(),
+        Stage::Barriers if t.contains("signs:") => {
+            let n = |k: usize| words.get(k).map(|w| w.trim_end_matches(',')).unwrap_or("?");
+            format!(
+                "{} señales: {} stops, {} cedas el paso, {} puntos kilométricos",
+                n(0),
+                n(2),
+                n(4),
+                n(6)
+            )
+        }
         Stage::Barriers => {
             let n = |k: usize| words.get(k).copied().unwrap_or("?");
             format!("{} guardarraíles, {} muros y barreras del mapa", n(0), n(2))
@@ -348,6 +359,11 @@ mod tests {
                 Stage::Barriers,
                 "12 guardrails, 1527 walls and barriers from the map in 31 meshes",
                 "12 guardarraíles, 1527 muros y barreras del mapa",
+            ),
+            (
+                Stage::Barriers,
+                "9 signs: 3 stops, 5 give-ways, 1 milestones",
+                "9 señales: 3 stops, 5 cedas el paso, 1 puntos kilométricos",
             ),
             (Stage::Cameras, "32 TV cameras (forward)", "32 cámaras de TV"),
             (Stage::Ac, "validation ok", "Comprobada: todo en orden"),

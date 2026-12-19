@@ -115,7 +115,7 @@ fn a_new_stage_opens_the_editor_with_its_legend() {
     assert_eq!(app(&mut h).screen, Screen::Editor);
     h.get_by_label("What the track has");
     h.get_by_label("Build the stage");
-    h.get_by_label("Guardrails and walls");
+    h.get_by_label("Guardrails, walls and signs");
     // No EVO on this machine: no EVO option.
     assert!(h.query_by_label_contains("for EVO").is_none());
     // A route needs two points: building isn't offered yet.

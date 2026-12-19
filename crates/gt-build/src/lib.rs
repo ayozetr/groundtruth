@@ -633,11 +633,13 @@ pub fn build(o: &Options, plan: Plan, progress: &mut dyn FnMut(Event)) -> Result
         OrthoSource::None => false,
         OrthoSource::Auto => r.points.iter().all(|p| mdt::in_spain(*p)),
     };
-    let images = if use_ortho {
+    let mut images = if use_ortho {
         drape_orthophotos(&client, &frame, &mut ground, o.ortho_res, &|| o.cancelled(), progress)?
     } else {
         Vec::new()
     };
+    // Later images (the sign atlas) aren't photos.
+    let photos = images.len();
     let tri: usize = ground.iter().map(|m| m.triangles.len()).sum();
     say!(
         Geometry,
@@ -827,6 +829,51 @@ pub fn build(o: &Options, plan: Plan, progress: &mut dyn FnMut(Event)) -> Result
         );
         meshes.extend(rails);
         meshes.extend(walls);
+
+        // Signs: stops and give-ways on the side roads, milestones beside the stage.
+        say!(Barriers, "asking Overpass for signs");
+        let nodes: Vec<(gt_mesh::signs::SignKind, f64, f64, String)> = osm::fetch_signs(&client, &r.points, reach)?
+            .into_iter()
+            .map(|s| {
+                let (e, n) = frame.to_en(s.pos);
+                let kind = match s.kind {
+                    osm::SignKind::Stop => gt_mesh::signs::SignKind::Stop,
+                    osm::SignKind::GiveWay => gt_mesh::signs::SignKind::GiveWay,
+                    osm::SignKind::Milestone => gt_mesh::signs::SignKind::Milestone,
+                };
+                (kind, e, n, s.label.unwrap_or_default())
+            })
+            .collect();
+        let signs = gt_mesh::signs::place(&p, &side, &nodes, h_ref, |e, n| {
+            terrain::ground_height(&p, &idx, e, n, height(e, n))
+        });
+        if !signs.is_empty() {
+            meshes.extend(gt_mesh::signs::meshes(&signs, images.len()));
+            images.push(gt_mesh::signs::atlas());
+            props.extend(signs.iter().filter_map(|s| {
+                let kind = match s.kind {
+                    gt_mesh::signs::SignKind::Stop => gt_mesh::props::PropKind::Stop,
+                    gt_mesh::signs::SignKind::GiveWay => gt_mesh::props::PropKind::GiveWay,
+                    gt_mesh::signs::SignKind::Milestone => return None,
+                };
+                Some(gt_mesh::props::Prop {
+                    kind,
+                    pos: [s.pos[0] as f32, s.pos[1] as f32, s.pos[2] as f32],
+                    heading: s.face.1.atan2(s.face.0) as f32,
+                    length: 0.0,
+                })
+            }));
+        }
+        let count = |k| signs.iter().filter(|s| s.kind == k).count();
+        say!(
+            Barriers,
+            "{} signs: {} stops, {} give-ways, {} milestones (of {} mapped nearby)",
+            signs.len(),
+            count(gt_mesh::signs::SignKind::Stop),
+            count(gt_mesh::signs::SignKind::GiveWay),
+            count(gt_mesh::signs::SignKind::Milestone),
+            nodes.len()
+        );
     }
 
     let name = o
@@ -858,7 +905,7 @@ pub fn build(o: &Options, plan: Plan, progress: &mut dyn FnMut(Event)) -> Result
         "{name}\nBuilt with Groundtruth (GPL-3.0-or-later).\n\n{OSM_ATTRIBUTION}\n\n{}{COPERNICUS_ATTRIBUTION}\n\nThe real road may be open to traffic: this is a simulation, not a guide to driving it.\n",
         [
             (elevation.mdt05.is_some(), MDT05_ATTRIBUTION),
-            (!images.is_empty(), PNOA_ATTRIBUTION),
+            (photos > 0, PNOA_ATTRIBUTION),
             (tree_count > 0, WORLDCOVER_ATTRIBUTION),
             (building_count > 0, building_source.unwrap_or_default()),
         ]
