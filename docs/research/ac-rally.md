@@ -80,6 +80,38 @@ Oodle is proprietary (RAD/Epic): tools fetch it on the user's machine and never 
 
 Chosen: try 1 first, with a minimal stage.
 
+## How the game loads a stage (checked 2026-12-19)
+
+For the build installed here (26756580, `global.utoc` starting `b64ea0862bb70c2f`):
+
+- **Where mods go.** `acr\Content\Paks\~mods\<folder>\`, each container a `_P` triplet
+  (`.pak`, `.ucas`, `.utoc`); the `.pak` is a 347-byte stub. Containers are not encrypted, so their
+  directory index reads as plain names. The game loads them with no loader: a new level plus new
+  table rows is enough, no official stage is replaced.
+- **The menu is whole tables.** A stage needs rows in `DT_Levels`, `DT_Tracks`,
+  `DT_TracksLocations`, `DT_TracksVariants` and `DT_LoadingScreen` (under
+  `Content/Database/Common`), and for the menu's pictures `DT_TracksTextures` (map, small map,
+  elevation, variant, card, lobby), `DT_TracksLocationsLogos` and `DT_TracksLocationsBackgrounds`.
+  A container carries a whole table, so the last one loaded wins: ours must hold the game's rows
+  plus every Groundtruth stage in one tables container, rebuilt on each install or removal, as
+  the EVO install does with `content.kspkg`.
+- **A stage can join an existing location** (one of the game's rallies) or bring its own (a
+  `DT_TracksLocations` row with a logo and a background).
+- **The level** is a World Partition map (`Content/Levels/<Name>.umap` with its `_Generated_`
+  cells), with a baked-data asset and a pace-note table per variant (`DT_Pacenote<Stage><Variant>`).
+  Ground in square tiles named by grid offsets (`p0_m5`, `m1_p2`…), each with its own material
+  instance and textures, plus coarser far tiles, fits it: the same shape as our terrain tiles,
+  photos and far ground. Trees can be the game's own foliage.
+- **The hurdle**: UE5 writes properties unversioned, so writing assets needs the property
+  mappings (`.usmap`) of the exact build. They must be produced from the user's own game, on
+  their machine (a dumper run once), and never shipped by us. Everything we write must be our own
+  (no official level files reworked).
+- **Fragility**: a game update can break a stage. The exporter should check the build, as the EVO
+  install checks `content.kspkg`, and refuse with a clear message.
+
+These answer the first open question below (a new level with new rows loads) and part of the
+second (stages use World Partition cells).
+
 ## Open questions
 
 - Does a pak with only a new level and new table rows load, or must it replace a stage slot?
