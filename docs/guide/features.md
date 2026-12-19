@@ -9,11 +9,12 @@ Everything a Groundtruth track carries today, wherever the data allows. How each
   On unsealed roads the AI is told to slow down, and the track is tagged `gravel` (and `rally` when
   more than half is unsealed).
 - Grass verges, and the ground out to 250 m either side shaped from the DEM, with cuttings and
-  embankments where the road meets it. In Spain the ground carries the real aerial photo (PNOA,
-  0.5 m per pixel by default); elsewhere a generic ground texture.
+  embankments where the road meets it. In Spain, France and Portugal the ground carries the real
+  aerial photo (PNOA, BD ORTHO, DGT; 0.5 m per pixel by default), and in Spain and France it is
+  shaped from a 5 m terrain model; elsewhere a generic ground texture on the 30 m model.
 - Trees where ESA WorldCover maps forest, out to 120 m from the road: crossed sprites of a pine
-  drawn by our own code, as tall as the canopy measured in Spain (surface model minus terrain
-  model), 12 m elsewhere; culled beyond 1.2 km. Trees within 20 m of the road have an invisible
+  drawn by our own code, as tall as the canopy measured in Spain and France (surface model minus
+  terrain model), 12 m elsewhere; culled beyond 1.2 km. Trees within 20 m of the road have an invisible
   solid trunk.
 - Buildings out to 150 m: in Spain from the Catastro, each part raised to its own floor count;
   elsewhere from OSM (`building:levels` or `height` where mapped, else a default by kind). 3 m a

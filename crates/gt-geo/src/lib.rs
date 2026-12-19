@@ -11,6 +11,7 @@ pub mod local;
 pub mod mdt;
 pub mod ortho;
 pub mod osm;
+pub mod rgealti;
 pub mod route;
 
 pub use local::{LatLon, LocalFrame};

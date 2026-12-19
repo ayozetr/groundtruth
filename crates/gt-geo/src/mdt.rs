@@ -258,18 +258,25 @@ impl Mdt05 {
     }
 }
 
-/// The elevation a track is built on: MDT05 where it has data, Copernicus everywhere else.
+/// The elevation a track is built on: a country's own terrain model where it has data (MDT05 in
+/// Spain, RGE ALTI in France), Copernicus everywhere else.
 pub struct Elevation {
     pub mdt05: Option<Mdt05>,
+    pub rgealti: Option<crate::rgealti::RgeAlti>,
     pub copernicus: Dem,
 }
 
 impl Elevation {
-    pub fn height(&self, p: LatLon) -> f64 {
+    /// The bare ground from a country's terrain model, where there is one.
+    pub fn ground(&self, p: LatLon) -> Option<f64> {
         self.mdt05
             .as_ref()
             .and_then(|m| m.sample(p))
-            .unwrap_or_else(|| self.copernicus.sample(p))
+            .or_else(|| self.rgealti.as_ref().and_then(|r| r.sample(p)))
+    }
+
+    pub fn height(&self, p: LatLon) -> f64 {
+        self.ground(p).unwrap_or_else(|| self.copernicus.sample(p))
     }
 }
 

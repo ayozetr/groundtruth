@@ -256,7 +256,7 @@ fn event_in(lang: Lang, e: &Event) -> String {
     }
     if let Some((k, n)) = e.step {
         let what = match e.stage {
-            Stage::Elevation => "Hoja del MDT05",
+            Stage::Elevation => "Hoja de elevación",
             Stage::Orthophoto => "Tesela",
             Stage::Buildings => "Hoja del Catastro",
             _ => "Paso",
@@ -276,6 +276,9 @@ fn event_in(lang: Lang, e: &Event) -> String {
             )
         }
         Stage::Elevation if t.starts_with("loading Copernicus") => "Copernicus a 30 m".into(),
+        Stage::Elevation if t.starts_with("RGE ALTI") => {
+            format!("RGE ALTI del IGN francés a 5 m, {} hojas", words.get(5).unwrap_or(&"?"))
+        }
         Stage::Elevation if t.starts_with("MDT05") => {
             format!("MDT05 del IGN a 5 m, {} hojas", words.get(4).unwrap_or(&"?"))
         }
@@ -376,6 +379,11 @@ mod tests {
                 Stage::Elevation,
                 "MDT05 5 m from 5 tiles, Copernicus where it has no data",
                 "MDT05 del IGN a 5 m, 5 hojas",
+            ),
+            (
+                Stage::Elevation,
+                "RGE ALTI 5 m from 7 tiles, Copernicus where it has no data",
+                "RGE ALTI del IGN francés a 5 m, 7 hojas",
             ),
             (
                 Stage::Route,

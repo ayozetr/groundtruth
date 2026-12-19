@@ -59,10 +59,12 @@ enum Command {
         /// (Assetto Corsa EVO mod package; needs EVO installed).
         #[arg(long, value_delimiter = ',', default_value = "ac")]
         format: Vec<gt_build::Format>,
-        /// Elevation source: auto (IGN MDT05 in Spain, else Copernicus), copernicus, mdt05.
+        /// Elevation source: auto (IGN MDT05 in Spain, IGN RGE ALTI in France, else Copernicus),
+        /// copernicus, mdt05, rge-alti.
         #[arg(long, value_enum, default_value = "auto")]
         elevation: gt_build::ElevationSource,
-        /// Orthophoto on the terrain: auto (PNOA in Spain, else none), none.
+        /// Orthophoto on the terrain: auto (PNOA in Spain, BD ORTHO in France, DGT in Portugal, else
+        /// none), none.
         #[arg(long, value_enum, default_value = "auto")]
         ortho: gt_build::OrthoSource,
         /// Orthophoto resolution, metres per pixel (PNOA has 0.25 m; finer makes bigger tracks).

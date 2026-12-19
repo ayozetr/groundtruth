@@ -17,7 +17,7 @@ Where Groundtruth is going. Nothing here has a date; the order is the likely one
 
 ## Later
 
-- Better ground outside Spain (aerial photos and finer elevation where open data allows).
+- Better ground in more countries (Italy, Portugal's LiDAR terrain, …) where open data allows.
 - Road markings and kerbs from OSM where mapped.
 - More shared models in EVO (rocks, fences) and the game's own road materials with lines.
 

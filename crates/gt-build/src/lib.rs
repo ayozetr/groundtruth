@@ -8,8 +8,9 @@ use gt_geo::dem::{COPERNICUS_ATTRIBUTION, Dem};
 use gt_geo::http::Client;
 use gt_geo::landcover::{TREE_COVER, WORLDCOVER_ATTRIBUTION, WorldCover};
 use gt_geo::mdt::{self, Elevation, MDT05_ATTRIBUTION, Mdt05};
-use gt_geo::ortho::{self, PNOA_ATTRIBUTION};
+use gt_geo::ortho::{self, Provider};
 use gt_geo::osm::{self, BBox, Way};
+use gt_geo::rgealti::{RGEALTI_ATTRIBUTION, RgeAlti};
 use gt_geo::route;
 use gt_geo::{LatLon, LocalFrame};
 use gt_mesh::{Image, Kind, Mesh, Profile, Surface, road, terrain};
@@ -136,7 +137,8 @@ fn inside(ring: &[(f64, f64)], e: f64, n: f64) -> bool {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(feature = "clap", derive(clap::ValueEnum))]
 pub enum OrthoSource {
-    /// PNOA (IGN) when the whole route is in Spain, else the generic ground texture.
+    /// The country's own when the whole route is in Spain (PNOA), France (BD ORTHO) or Portugal
+    /// (DGT), else the generic ground texture.
     Auto,
     /// The generic ground texture everywhere.
     None,
@@ -147,6 +149,7 @@ pub enum OrthoSource {
 /// photo lies where it was taken. Returns the images, indexed by `Mesh::image`.
 fn drape_orthophotos(
     client: &Client,
+    provider: Provider,
     frame: &LocalFrame,
     tiles: &mut [Mesh],
     res_m: f64,
@@ -189,7 +192,7 @@ fn drape_orthophotos(
             p.min(2048)
         };
         let (w, h) = (px(e1 - e0), px(n1 - n0));
-        let photo = ortho::fetch(client, area, w, h)?;
+        let photo = ortho::fetch(client, provider, area, w, h)?;
         m.uvs = ll
             .iter()
             .map(|p| {
@@ -206,7 +209,7 @@ fn drape_orthophotos(
             rgba: photo.rgba,
         });
         let k = images.len();
-        tick!(Orthophoto, k, n, "PNOA tile {k}/{n} ({w}x{h} px)");
+        tick!(Orthophoto, k, n, "{} tile {k}/{n} ({w}x{h} px)", provider.name());
         anyhow::ensure!(!cancelled(), CANCELLED);
     }
     Ok(images)
@@ -216,12 +219,15 @@ fn drape_orthophotos(
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(feature = "clap", derive(clap::ValueEnum))]
 pub enum ElevationSource {
-    /// IGN MDT05 (5 m, bare ground) when the whole route is in Spain, else Copernicus.
+    /// The country's own bare-ground model when the whole route is in Spain (IGN MDT05, 5 m) or
+    /// France (IGN RGE ALTI, about 5 m), else Copernicus.
     Auto,
     /// Copernicus GLO-30 (30 m, surface model) everywhere.
     Copernicus,
     /// IGN MDT05 wherever it has data, Copernicus elsewhere.
     Mdt05,
+    /// IGN RGE ALTI wherever it has data, Copernicus elsewhere.
+    RgeAlti,
 }
 
 /// What to write. Each game is an exporter of the same neutral track.
@@ -514,9 +520,14 @@ pub fn plan(o: &Options, progress: &mut dyn FnMut(Event)) -> Result<Plan> {
     // The ground is modelled out to `reach`, plus room for the terrain's ramps and smoothing.
     let margin = o.reach + 200.0;
     let use_mdt = match o.elevation {
-        ElevationSource::Copernicus => false,
+        ElevationSource::Copernicus | ElevationSource::RgeAlti => false,
         ElevationSource::Mdt05 => true,
         ElevationSource::Auto => r.points.iter().all(|p| mdt::in_spain(*p)),
+    };
+    let use_rge = match o.elevation {
+        ElevationSource::Copernicus | ElevationSource::Mdt05 => false,
+        ElevationSource::RgeAlti => true,
+        ElevationSource::Auto => r.points.iter().all(|p| gt_geo::rgealti::in_france(*p)),
     };
     say!(Elevation, "loading Copernicus GLO-30");
     let copernicus = Dem::load(&client, BBox::around(&r.points, margin))?;
@@ -532,7 +543,25 @@ pub fn plan(o: &Options, progress: &mut dyn FnMut(Event)) -> Result<Plan> {
     } else {
         None
     };
-    let elevation = Elevation { mdt05, copernicus };
+    let rgealti = if use_rge {
+        let tiles = mdt::tiles_along(&r.points, margin);
+        let g = RgeAlti::load(&client, &tiles, |k, n| {
+            tick!(Elevation, k, n, "IGN RGE ALTI tile {k}/{n}")
+        })?;
+        say!(
+            Elevation,
+            "RGE ALTI 5 m from {} tiles, Copernicus where it has no data",
+            g.len()
+        );
+        (!g.is_empty()).then_some(g)
+    } else {
+        None
+    };
+    let elevation = Elevation {
+        mdt05,
+        rgealti,
+        copernicus,
+    };
     let height = |e: f64, n: f64| elevation.height(frame.to_latlon(e, n));
     let mut p = Profile::build(&pts, &widths, height);
     let tagged: Vec<Option<Surface>> = r.segment_way.iter().map(|&wi| road_surface(&data.ways[wi])).collect();
@@ -629,12 +658,20 @@ pub fn build(o: &Options, plan: Plan, progress: &mut dyn FnMut(Event)) -> Result
     let mut meshes = road::road_meshes(&p, h_ref);
     meshes.extend(road::end_walls(&p, h_ref));
     let mut ground = terrain::terrain_meshes(&p, o.reach, h_ref, height);
-    let use_ortho = match o.ortho {
-        OrthoSource::None => false,
-        OrthoSource::Auto => r.points.iter().all(|p| mdt::in_spain(*p)),
+    let provider = match o.ortho {
+        OrthoSource::None => None,
+        OrthoSource::Auto => Provider::for_route(&r.points),
     };
-    let images = if use_ortho {
-        drape_orthophotos(&client, &frame, &mut ground, o.ortho_res, &|| o.cancelled(), progress)?
+    let images = if let Some(provider) = provider {
+        drape_orthophotos(
+            &client,
+            provider,
+            &frame,
+            &mut ground,
+            o.ortho_res,
+            &|| o.cancelled(),
+            progress,
+        )?
     } else {
         Vec::new()
     };
@@ -760,12 +797,11 @@ pub fn build(o: &Options, plan: Plan, progress: &mut dyn FnMut(Event)) -> Result
                 }
             },
             |e, n| {
-                // In Spain the canopy is the surface model (Copernicus) minus the terrain (MDT05).
+                // Where there's a bare-ground model, the canopy is the surface model (Copernicus)
+                // minus it.
                 let ll = frame.to_latlon(e, n);
                 elevation
-                    .mdt05
-                    .as_ref()
-                    .and_then(|m| m.sample(ll))
+                    .ground(ll)
                     .map(|ground| elevation.copernicus.sample(ll) - ground)
                     .filter(|h| (4.0..40.0).contains(h))
                     .map(|h| h.clamp(6.0, 30.0))
@@ -890,7 +926,8 @@ pub fn build(o: &Options, plan: Plan, progress: &mut dyn FnMut(Event)) -> Result
         "{name}\nBuilt with Groundtruth (GPL-3.0-or-later).\n\n{OSM_ATTRIBUTION}\n\n{}{COPERNICUS_ATTRIBUTION}\n\nThe real road may be open to traffic: this is a simulation, not a guide to driving it.\n",
         [
             (elevation.mdt05.is_some(), MDT05_ATTRIBUTION),
-            (photos > 0, PNOA_ATTRIBUTION),
+            (elevation.rgealti.is_some(), RGEALTI_ATTRIBUTION),
+            (photos > 0, provider.map_or("", |p| p.attribution())),
             (tree_count > 0, WORLDCOVER_ATTRIBUTION),
             (building_count > 0, building_source.unwrap_or_default()),
         ]

@@ -51,8 +51,9 @@ groundtruth generate --from 28.42629,-16.38519 --to 28.37923,-16.45917 --install
 
 ## Data and licence
 
-Groundtruth uses open data only: OpenStreetMap, the IGN's elevation model and aerial photos and the
-Catastro in Spain, Copernicus GLO-30 and ESA WorldCover. Every track carries the attribution it
+Groundtruth uses open data only: OpenStreetMap; the elevation models and aerial photos of Spain's
+and France's IGN, Portugal's DGT photos and Spain's Catastro; Copernicus GLO-30 and ESA
+WorldCover. Every track carries the attribution it
 needs; see [THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES.md).
 
 The code is under the GNU General Public License v3.0 or later ([LICENSE](LICENSE)).

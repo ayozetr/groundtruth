@@ -22,6 +22,7 @@ The work towards 0.1.
 - EVO: a minimap, a menu outline and a card picture for every layout.
 - Bend warnings before hairpins and very tight bends, each way the stage is driven.
 - Stage codes: copy a stage as one line of text and paste it into another copy of the app.
+- France: 5 m terrain (IGN RGE ALTI) and aerial photos (BD ORTHO); Portugal: aerial photos (DGT).
 - One direction or both; grid, timing gates, hot-lap start, end walls.
 - A minimum-curvature AI racing line with a speed profile; TV replay cameras.
 - Pace notes: every bend graded from the AI line, read from the start gate.
