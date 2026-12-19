@@ -152,3 +152,28 @@ format, `isTiled`, tiling info); `.texturemips` holds every mip cut into 64 KiB 
 each tile's rows linear (BC1: 512 x 256 texels, 1,024-byte rows; BC7: 256 x 256). A mip smaller
 than a tile takes a whole tile, filled from its top-left. A 4096 x 2048 BC1 texture: 13 mips in
 94 tiles (64, 16, 4, then one each), exactly its `.texturemips` size.
+
+## Track tables from mods don't load (2026-12-19, game 0.10.2)
+
+Tested in the game: `groundtruth_tracks_registry.kspkg` in `Saved Games\ACE\mods` held the three
+track tables with our track added, and decoded correctly. The track didn't appear in the track
+selection. To tell "our rows are wrong" from "the tables aren't read", the registry's copy of
+Oulton Park was renamed "Oulton Park GT" in all three tables, consistently; after a restart that
+began after the change, the menu still said "Oulton Park". So the game reads `system\*.table` only
+from `content.kspkg`: mod packages can add files but not replace the game's.
+
+Other findings on the way:
+
+- The program's strings show mods in `<Documents>\mods`, Documents being `Saved Games\ACE` (the
+  log's "Documents Path"), and name only car mods (`ModdedCarContentData`); car mods carry a
+  `<id>.json` (a `ListCarsResponse`) beside the package.
+- The menus look for `/images/tracks/<id>.texture` and `/images/trackmaps/<id>.svg`, `<id>` being
+  `<name>-<layout>` with dashes in the name turned to `_`, spaces to `_`, lower case
+  (`ksUI.getTrackId` in `uiresources\js\components.js`).
+- Every official track has Race and Hot Stint events; `timezone` is absent from some rows (the
+  enum's default, UTC).
+
+Ways left: wait for Kunos to open tracks to mods (the SDK only does cars so far), or patch the
+tables inside the user's own `content.kspkg` (Steam's file check would undo it, and every game
+update too).
+

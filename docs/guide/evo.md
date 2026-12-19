@@ -73,6 +73,12 @@ wear and bumps), `side` and `side_unsealed` for side roads (not valid track), `g
 
 ## In the menus
 
+> **Not working in EVO 0.10.2 (checked 2026-12-19).** The game doesn't take tables from mod
+> packages: a registry that renamed Oulton Park left its name unchanged in the track selection,
+> so our tracks aren't listed. Mods can add new files (cars use that), not replace the game's own.
+> What's below is how the registry is built; until the game reads it, an EVO package can't be
+> picked in the menus.
+
 The game lists tracks from three tables in its own package (`system\tracks.table`,
 `track_containers.table`, `track_layouts.table`). `groundtruth_tracks_registry.kspkg` is those
 tables with every installed Groundtruth track added, rebuilt from the `<id>.groundtruth.json` beside
