@@ -142,9 +142,15 @@ pub fn mirrors(p: &Profile, side: &[SideRoad], h_ref: f64, ground: impl Fn(f64, 
 
 /// Street lamps through villages: wherever `near_building(e, n)` holds at the centreline for at
 /// least `VILLAGE_MIN_M`, one every `LAMP_STEP_M` on the right of the forward direction, on the
-/// verge's outer half, its arm (the model's local -x) reaching over the road. `heading` is the
+/// verge's outer half, or near the back of the footway where station `i` has one on the right
+/// (`footway(i)`), its arm (the model's local -x) reaching over the road. `heading` is the
 /// direction of the model's local +x, away from the road.
-pub fn lamps(p: &Profile, h_ref: f64, near_building: impl Fn(f64, f64) -> bool) -> Vec<Prop> {
+pub fn lamps(
+    p: &Profile,
+    h_ref: f64,
+    near_building: impl Fn(f64, f64) -> bool,
+    footway: impl Fn(usize) -> bool,
+) -> Vec<Prop> {
     let mut runs: Vec<(f64, f64)> = Vec::new();
     for i in (0..p.len()).step_by(5) {
         if !near_building(p.east[i], p.north[i]) {
@@ -162,14 +168,19 @@ pub fn lamps(p: &Profile, h_ref: f64, near_building: impl Fn(f64, f64) -> bool) 
             let i = p.index_at(s);
             if p.structure[i] == Structure::Ground {
                 let (le, ln) = p.left(i);
-                let out_m = VERGE * 0.6;
+                let (out_m, base) = if footway(i) {
+                    let w = crate::sidewalks::FOOTWAY_WIDTH - 0.3;
+                    (w, p.height[i] + crate::sidewalks::KERB_HEIGHT)
+                } else {
+                    (VERGE * 0.6, verge_height(p, i, VERGE * 0.6))
+                };
                 let off = -(p.width[i] / 2.0 + out_m);
                 out.push(Prop {
                     kind: PropKind::Lamp,
                     pos: [
                         (p.east[i] + le * off) as f32,
                         (p.north[i] + ln * off) as f32,
-                        (verge_height(p, i, out_m) - h_ref) as f32,
+                        (base - h_ref) as f32,
                     ],
                     heading: (-ln).atan2(-le) as f32,
                     length: 1.0,
@@ -437,13 +448,28 @@ mod tests {
     #[test]
     fn lamps_light_the_villages_only() {
         let p = stage();
-        let lamps = lamps(&p, 100.0, |e, n| n.abs() < 1.0 && (100.0..250.0).contains(&e));
+        let lamps = lamps(
+            &p,
+            100.0,
+            |e, n| n.abs() < 1.0 && (100.0..250.0).contains(&e),
+            |_| false,
+        );
         assert!((5..=6).contains(&lamps.len()), "{}", lamps.len());
         // On the right, the arm towards the road (local +x points away: south).
         assert!(lamps.iter().all(|q| q.pos[1] < -3.0 && q.heading.sin() < -0.99));
         assert!(
-            super::lamps(&p, 100.0, |e, _| (100.0..130.0).contains(&e)).is_empty(),
+            super::lamps(&p, 100.0, |e, _| (100.0..130.0).contains(&e), |_| false).is_empty(),
             "too short a village"
+        );
+        // On a footway: on top of it, near its back.
+        let on = super::lamps(&p, 100.0, |e, n| n.abs() < 1.0 && (100.0..250.0).contains(&e), |_| true);
+        assert!(
+            on.iter()
+                .all(|q| (q.pos[2] - crate::sidewalks::KERB_HEIGHT as f32).abs() < 1e-4)
+        );
+        assert!(
+            on.iter()
+                .all(|q| (q.pos[1] + 3.0 + crate::sidewalks::FOOTWAY_WIDTH as f32 - 0.3).abs() < 0.01)
         );
     }
 

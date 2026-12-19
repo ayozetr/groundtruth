@@ -107,7 +107,7 @@ climb over the hill).
     60 m on average from 30 m before to 30 m after it, on the verge's outer half, facing the side
     road's mouth;
   - street lamps every 30 m on the right wherever buildings stand within 25 m of the centreline
-    for 60 m or more;
+    for 60 m or more, on the footway near its back where there is one;
   - rocks and shrubs beyond the verge, from 1.5 m to 28 m past it, a slot every 6 m a side filled
     about one time in three (the same every time): mostly rocks on ground steeper than 28°, mostly
     shrubs elsewhere, small rocks only within 6 m of the verge, none on side roads, by buildings or

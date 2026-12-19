@@ -1236,11 +1236,16 @@ pub fn build(o: &Options, plan: Plan, progress: &mut dyn FnMut(Event)) -> Result
         );
         let mirrors = gt_mesh::dressing::mirrors(&p, &side, h_ref, ground);
         let village = gt_mesh::dressing::VILLAGE_M;
-        let lamps = gt_mesh::dressing::lamps(&p, h_ref, |e, n| {
-            obstacles
-                .iter()
-                .any(|ring| ring.iter().any(|q| (q.0 - e).hypot(q.1 - n) < village))
-        });
+        let lamps = gt_mesh::dressing::lamps(
+            &p,
+            h_ref,
+            |e, n| {
+                obstacles
+                    .iter()
+                    .any(|ring| ring.iter().any(|q| (q.0 - e).hypot(q.1 - n) < village))
+            },
+            |i| walks[i].1,
+        );
         let scattered = gt_mesh::dressing::scatter(&p, h_ref, ground, |e, n| {
             height(e, n) > 0.5
                 && !gt_mesh::side_roads::on_any(&side, e, n, 2.0)
