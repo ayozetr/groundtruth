@@ -130,6 +130,27 @@ pub fn facade(plaster: [f32; 3]) -> Image {
     img
 }
 
+/// Cast concrete, 4 m square: grey with a fine grain, the faint lines of its formwork boards every
+/// 0.5 m, and darker streaks run down from them.
+pub fn concrete() -> Image {
+    let s = 256u32;
+    let mut img = Image::new(s, s);
+    for y in 0..s {
+        for x in 0..s {
+            let (u, v) = ((x as f32 + 0.5) / s as f32, (y as f32 + 0.5) / s as f32);
+            let grain = fbm(u, v, 16, 71);
+            let streak = fbm(u, 0.5, 32, 73);
+            let board = if (v * 8.0).fract() < 0.03 { 0.9 } else { 1.0 };
+            img.put(
+                x,
+                y,
+                shade([158.0, 156.0, 148.0], (0.86 + 0.14 * grain - 0.08 * streak) * board),
+            );
+        }
+    }
+    img
+}
+
 /// A dry-stone wall: rows of irregular stones in dark joints. A tile is 2 m by 2 m.
 pub fn stone_wall() -> Image {
     let s = 256u32;

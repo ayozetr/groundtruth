@@ -32,7 +32,22 @@ pub struct Profile {
     pub segment: Vec<usize>,
     /// What the road is made of at each station; asphalt until `set_surfaces`.
     pub surface: Vec<Surface>,
+    /// What carries the road at each station; the ground until `level_structures`.
+    pub structure: Vec<Structure>,
 }
+
+/// What carries the road: the ground, a bridge over it, or a tunnel through it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Structure {
+    #[default]
+    Ground,
+    Bridge,
+    Tunnel,
+}
+
+/// A bridge or tunnel is levelled between the ground this far beyond each of its ends: an abutment
+/// or a portal sits on solid ground, where the DEM is right about the road.
+pub const STRUCTURE_ANCHOR_M: f64 = 6.0;
 
 /// Runs of one surface shorter than this join their longer neighbour, so a short culvert or an
 /// untagged bridge doesn't make a sliver of another surface.
@@ -103,8 +118,48 @@ impl Profile {
             tangent,
             curvature,
             surface: vec![Surface::Asphalt; segment.len()],
+            structure: vec![Structure::Ground; segment.len()],
             segment,
         }
+    }
+
+    /// Marks bridges and tunnels from their input segments and lays the road straight across each,
+    /// from the ground at one end to the ground at the other, instead of down into the valley a DEM
+    /// has under a bridge (a terrain model has no deck) or over the hill above a tunnel.
+    /// `height` is the DEM, as given to `build`.
+    pub fn level_structures(&mut self, segment_structure: &[Structure], height: impl Fn(f64, f64) -> f64) {
+        self.structure = self.segment.iter().map(|&i| segment_structure[i]).collect();
+        if self.structure.iter().all(|s| *s == Structure::Ground) {
+            return;
+        }
+        let n = self.len();
+        let mut raw: Vec<f64> = (0..n).map(|i| height(self.east[i], self.north[i])).collect();
+        let anchor = (STRUCTURE_ANCHOR_M / STEP).round() as usize;
+        for (a, b, _) in self.structure_runs() {
+            let i0 = a.saturating_sub(anchor);
+            let i1 = (b + anchor).min(n - 1);
+            let (h0, h1) = (raw[i0], raw[i1]);
+            let span = (self.s[i1] - self.s[i0]).max(1e-9);
+            for (i, h) in raw.iter_mut().enumerate().take(i1 + 1).skip(i0) {
+                *h = h0 + (h1 - h0) * (self.s[i] - self.s[i0]) / span;
+            }
+        }
+        self.height = smooth(&raw, HEIGHT_SIGMA / STEP);
+    }
+
+    /// Runs of bridge or tunnel: (first station, last station, which), in order along the road.
+    pub fn structure_runs(&self) -> Vec<(usize, usize, Structure)> {
+        let mut runs: Vec<(usize, usize, Structure)> = Vec::new();
+        for (i, st) in self.structure.iter().enumerate() {
+            if *st == Structure::Ground {
+                continue;
+            }
+            match runs.last_mut() {
+                Some(r) if r.2 == *st && r.1 + 1 == i => r.1 = i,
+                _ => runs.push((i, i, *st)),
+            }
+        }
+        runs
     }
 
     pub fn len(&self) -> usize {
@@ -154,6 +209,7 @@ impl Profile {
             curvature: self.curvature.iter().rev().map(|c| -c).collect(),
             segment: self.segment.iter().rev().copied().collect(),
             surface: self.surface.iter().rev().copied().collect(),
+            structure: self.structure.iter().rev().copied().collect(),
         }
     }
 
@@ -310,6 +366,22 @@ mod tests {
         assert_eq!(runs[1].1, Dirt);
         assert!((runs[0].0 - 530).abs() <= 2, "{runs:?}");
         assert!((p.crown_height(800) - 0.045 * 3.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn a_bridge_crosses_the_valley_level_instead_of_dipping_into_it() {
+        // 600 m east over flat ground at 100 m, with a 40 m deep ravine from 250 to 350 m.
+        let dem = |e: f64, _: f64| if (250.0..350.0).contains(&e) { 60.0 } else { 100.0 };
+        let pts = [(0.0, 0.0), (240.0, 0.0), (360.0, 0.0), (600.0, 0.0)];
+        let mut p = Profile::build(&pts, &[6.0; 3], dem);
+        assert!(p.height[p.index_at(300.0)] < 80.0, "the DEM dips");
+        p.level_structures(&[Structure::Ground, Structure::Bridge, Structure::Ground], dem);
+        assert!(p.height.iter().all(|h| (h - 100.0).abs() < 1e-6), "level all the way");
+        let runs = p.structure_runs();
+        assert_eq!(runs.len(), 1);
+        assert_eq!(runs[0].2, Structure::Bridge);
+        assert!((p.s[runs[0].0] - 240.0).abs() < 2.0 && (p.s[runs[0].1] - 360.0).abs() < 2.0);
+        assert_eq!(p.reversed().structure_runs().len(), 1);
     }
 
     #[test]

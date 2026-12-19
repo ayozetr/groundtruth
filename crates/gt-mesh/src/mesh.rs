@@ -31,6 +31,8 @@ pub enum Kind {
     Barrier,
     /// Painted road lines: visual only, just above the road, no shadows.
     Marking,
+    /// Bridge decks, parapets and piers: concrete, visible and solid.
+    Structure,
 }
 
 #[derive(Debug, Clone)]

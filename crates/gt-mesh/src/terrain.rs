@@ -79,7 +79,14 @@ pub fn ground_height(p: &Profile, idx: &StationIndex, e: f64, n: f64, dem: f64) 
         Some((i, d)) => {
             let base = p.height[i] - SINK;
             let t = smoothstep((d - p.width[i] / 2.0 - FLAT_OUT) / RAMP);
-            base + (dem - base) * t
+            let held = base + (dem - base) * t;
+            // A bridge leaves the valley under it as it is; only ground that would rise into the
+            // deck is held down.
+            if p.structure[i] == crate::profile::Structure::Bridge {
+                held.min(dem)
+            } else {
+                held
+            }
         }
         None => dem,
     }
@@ -403,6 +410,24 @@ mod tests {
         assert!((ground_height(&p, &idx, 150.0, 0.0, 80.0) - (50.0 - SINK)).abs() < 1e-9);
         assert!((ground_height(&p, &idx, 150.0, 3.0 + FLAT_OUT, 80.0) - (50.0 - SINK)).abs() < 1e-9);
         assert!((ground_height(&p, &idx, 150.0, 3.0 + FLAT_OUT + RAMP + 1.0, 80.0) - 80.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn the_valley_under_a_bridge_is_left_as_it_is() {
+        let dem = |e: f64, _: f64| if (100.0..200.0).contains(&e) { 20.0 } else { 50.0 };
+        let mut p = Profile::build(&[(0.0, 0.0), (90.0, 0.0), (210.0, 0.0), (300.0, 0.0)], &[6.0; 3], dem);
+        p.level_structures(
+            &[
+                crate::profile::Structure::Ground,
+                crate::profile::Structure::Bridge,
+                crate::profile::Structure::Ground,
+            ],
+            dem,
+        );
+        let idx = StationIndex::new(&p);
+        assert!((ground_height(&p, &idx, 150.0, 0.0, 20.0) - 20.0).abs() < 1e-9);
+        // Ground that would rise into the deck is still held under it.
+        assert!(ground_height(&p, &idx, 150.0, 0.0, 70.0) <= 50.0 - SINK + 1e-6);
     }
 
     #[test]

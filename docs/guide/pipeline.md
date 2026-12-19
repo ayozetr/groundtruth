@@ -44,6 +44,11 @@ OSM's corners become curves), the width over 20 m and the height over 15 m (so t
 follow every bump of the ground model). From it come headings, signed curvature and, for each
 station, its surface. Everything else is built along this profile.
 
+Bridges and tunnels (OSM's `bridge` and `tunnel` tags) are laid level: the road runs straight from
+the ground 6 m before one end to the ground 6 m past the other, then is smoothed with the rest. A
+terrain model has no bridge decks (the road would dip into the valley) and no tunnels (it would
+climb over the hill).
+
 ## 4. Geometry
 
 - **Road**: a crowned carriageway (2% cross-fall sealed, 4.5% unsealed) in 200 m pieces, and 3 m
@@ -57,7 +62,12 @@ station, its surface. Everything else is built along this profile.
 - **Terrain**: a 4 m grid out to `reach` metres either side. Under the road and a few metres past
   the verge it is held just below the road, then eases into the elevation model over 40 m, which
   makes cuttings and embankments. The terrain is continuous under the road, so there's nowhere to
-  fall through.
+  fall through. Under a bridge the valley is left as the model has it; ground that would rise into
+  the deck is still held down. Over a tunnel the ground can't have a hole (it is a heightfield), so
+  the road goes through an open cutting.
+- **Bridges**: a concrete deck 1.2 m deep with a 0.9 m parapet each side, 1 m outside the
+  carriageway (a footway instead of the verge), and square piers about every 30 m down to the valley
+  floor where it is more than 2 m below the deck. Seen and solid; no guardrails on a bridge.
 - **Aerial photo** (Spain): PNOA tiles at 0.5 m per pixel by default, draped on the terrain tiles.
 - **Trees**: where ESA WorldCover maps tree cover, out to 120 m, about every 7 m, kept off the road
   and out of buildings. In Spain each is as tall as the canopy (surface model minus terrain model);

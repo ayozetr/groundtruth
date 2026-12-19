@@ -6,6 +6,7 @@
 //! names them. Each game's exporter converts axes and names.
 
 pub mod barriers;
+pub mod bridges;
 pub mod buildings;
 pub mod flora;
 pub mod image;

@@ -35,6 +35,7 @@ fn fnv(seed: &str) -> u64 {
 const ASPHALT: (&str, &str) = ("asphalt_old", "UberBiplanarMaterial");
 const GRASS: (&str, &str) = ("grass", "UberBiplanarMaterial");
 const SAND: (&str, &str) = ("sand", "UberBiplanarMaterial");
+const CONCRETE: (&str, &str) = ("concrete_base", "DynamicTrack");
 
 /// Our surfaces: id, then the fields of the game's surface definition, modelled on its own tracks'.
 fn surfaces() -> Value {
@@ -87,6 +88,8 @@ fn look(m: &Mesh) -> Option<(&'static (&'static str, &'static str), Option<&'sta
         Kind::Roof => (&SAND, None, true),
         // Painted lines: seen, not solid, so the paint never lifts a wheel.
         Kind::Marking => (&SAND, None, true),
+        // Bridges: the game's concrete, solid.
+        Kind::Structure => (&CONCRETE, Some("wall"), true),
         // Stops and give-ways: the game's own signs stand in (props). Milestones: ours, with the
         // sign atlas.
         Kind::Sign if m.style == 0 => return None,
@@ -745,7 +748,7 @@ impl Package {
         let mut files: Vec<(String, Vec<u8>)> = Vec::new();
 
         // Materials: thin ones of our own, each standing on one of the game's.
-        for (base, kind) in [ASPHALT, GRASS, SAND] {
+        for (base, kind) in [ASPHALT, GRASS, SAND, CONCRETE] {
             let path = format!("{root}\\materials\\{base}.material");
             let data = match &bases.asphalt {
                 Some(a) if base == ASPHALT.0 => asphalt_material_data(a),

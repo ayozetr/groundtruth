@@ -40,7 +40,8 @@ pub fn drop_runs(p: &Profile, dem: impl Fn(f64, f64) -> f64, side: f64) -> Vec<(
         let (le, ln) = p.left(i);
         let off = side * (p.width[i] / 2.0 + PROBE_OUT);
         let ground = dem(p.east[i] + le * off, p.north[i] + ln * off);
-        if p.height[i] - ground < DROP_M {
+        // A bridge has its parapets instead.
+        if p.height[i] - ground < DROP_M || p.structure[i] == crate::profile::Structure::Bridge {
             continue;
         }
         match runs.last_mut() {

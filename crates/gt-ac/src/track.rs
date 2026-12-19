@@ -75,6 +75,8 @@ fn ac_name(m: &Mesh, counters: &mut HashMap<Kind, usize>) -> (String, String) {
             format!("1WALL_{}", m.name.to_ascii_uppercase()),
             if m.style == 0 { "rail" } else { "stone" },
         ),
+        // Solid, and seen: bridges.
+        Kind::Structure => (format!("1WALL_{}", m.name.to_ascii_uppercase()), "concrete"),
         Kind::Wall => (
             format!("1WALL_{}", m.name.trim_start_matches("wall_").to_ascii_uppercase()),
             "grass",
@@ -122,6 +124,7 @@ fn materials(images: &[gt_mesh::Image]) -> (Vec<(String, Vec<u8>)>, Vec<Material
             dds::encode_dxt1(&gt_track::sprites::guardrail()),
         ),
         ("stone_wall.dds".to_string(), dds::encode_dxt1(&textures::stone_wall())),
+        ("concrete.dds".to_string(), dds::encode_dxt1(&textures::concrete())),
     ];
     let mut materials = vec![
         Material::per_pixel("road", "road.dds", 0.35, 0.42, 0.06, 28.0),
@@ -137,6 +140,7 @@ fn materials(images: &[gt_mesh::Image]) -> (Vec<(String, Vec<u8>)>, Vec<Material
         Material::per_pixel("roof", "roof.dds", 0.4, 0.5, 0.02, 10.0),
         Material::per_pixel_cutout("rail", "guardrail.dds", 0.4, 0.5, 0.3, 30.0),
         Material::per_pixel("stone", "stone_wall.dds", 0.4, 0.5, 0.01, 8.0),
+        Material::per_pixel("concrete", "concrete.dds", 0.4, 0.5, 0.03, 10.0),
     ];
     for (i, img) in images.iter().enumerate() {
         let name = ortho_material(i);

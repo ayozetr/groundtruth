@@ -13,6 +13,7 @@ use gt_geo::osm::{self, BBox, Way};
 use gt_geo::rgealti::{RGEALTI_ATTRIBUTION, RgeAlti};
 use gt_geo::route;
 use gt_geo::{LatLon, LocalFrame};
+use gt_mesh::profile::Structure;
 use gt_mesh::{Image, Kind, Mesh, Profile, Surface, road, terrain};
 use gt_track::{Meta, Track};
 use std::path::PathBuf;
@@ -307,6 +308,19 @@ pub fn road_width(w: &Way) -> f64 {
         Some("track") => 3.5,
         Some(h) if h.ends_with("_link") => 5.0,
         _ => 5.5,
+    }
+}
+
+/// What carries a way: OSM's `bridge` (any value but `no`) or `tunnel` (any but `no`; a
+/// `building_passage` is a tunnel too, short).
+pub fn road_structure(w: &Way) -> Structure {
+    let set = |k| w.tag(k).is_some_and(|v| v != "no");
+    if set("bridge") {
+        Structure::Bridge
+    } else if set("tunnel") {
+        Structure::Tunnel
+    } else {
+        Structure::Ground
     }
 }
 
@@ -608,6 +622,14 @@ pub fn plan(o: &Options, progress: &mut dyn FnMut(Event)) -> Result<Plan> {
     let tagged: Vec<Option<Surface>> = r.segment_way.iter().map(|&wi| road_surface(&data.ways[wi])).collect();
     let surfaces = fill_surfaces(&tagged);
     p.set_surfaces(&surfaces);
+    let structures: Vec<_> = r.segment_way.iter().map(|&wi| road_structure(&data.ways[wi])).collect();
+    p.level_structures(&structures, height);
+    let runs = p.structure_runs();
+    let count = |k| runs.iter().filter(|r| r.2 == k).count();
+    let (bridges, tunnels) = (count(Structure::Bridge), count(Structure::Tunnel));
+    if bridges + tunnels > 0 {
+        say!(Route, "{bridges} bridges and {tunnels} tunnels, laid level across");
+    }
     let unsealed_m: f64 = p
         .surface_runs()
         .iter()
@@ -698,6 +720,7 @@ pub fn build(o: &Options, plan: Plan, progress: &mut dyn FnMut(Event)) -> Result
 
     let mut meshes = road::road_meshes(&p, h_ref);
     meshes.extend(road::end_walls(&p, h_ref));
+    meshes.extend(gt_mesh::bridges::bridge_meshes(&p, h_ref, height));
     let mut ground = terrain::terrain_meshes(&p, o.reach, h_ref, height);
     if o.far_ground {
         let far = terrain::far_terrain(&p, o.reach, terrain::FAR_M, h_ref, height);
@@ -1255,6 +1278,12 @@ mod tests {
         let m = road_marks(&way(&[("highway", "tertiary"), ("lane_markings", "no")]));
         assert_eq!(m.painted, Some(false));
         assert!(road_marks(&way(&[("overtaking", "no")])).no_overtaking);
+        assert_eq!(road_structure(&way(&[("bridge", "viaduct")])), Structure::Bridge);
+        assert_eq!(
+            road_structure(&way(&[("bridge", "no"), ("tunnel", "yes")])),
+            Structure::Tunnel
+        );
+        assert_eq!(road_structure(&way(&[("layer", "1")])), Structure::Ground);
         assert_eq!(road_marks(&way(&[("highway", "primary")])), Default::default());
     }
 

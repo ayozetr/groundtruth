@@ -47,12 +47,18 @@ pub fn road_meshes(p: &Profile, h_ref: f64) -> Vec<Mesh> {
                 road.push_vertex(at(-hw, 0.0), [1.0, v]),
             ];
             let gv = (p.s[i] / 4.0) as f32;
-            // Left verge: outer, edge. Right verge: edge, outer. The outer edge drops to the held ground.
+            // Left verge: outer, edge. Right verge: edge, outer. The outer edge drops to the held
+            // ground; on a bridge the verge is the deck's narrow footway, level with the road.
+            let (vw, vh) = if p.structure[i] == crate::profile::Structure::Bridge {
+                (crate::bridges::DECK_OUT, 0.0)
+            } else {
+                (VERGE, -SINK + 0.05)
+            };
             let vrow = [
-                verge.push_vertex(at(hw + VERGE, -SINK + 0.05), [0.0, gv]),
+                verge.push_vertex(at(hw + vw, vh), [0.0, gv]),
                 verge.push_vertex(at(hw, 0.0), [0.75, gv]),
                 verge.push_vertex(at(-hw, 0.0), [0.0, gv]),
-                verge.push_vertex(at(-hw - VERGE, -SINK + 0.05), [0.75, gv]),
+                verge.push_vertex(at(-hw - vw, vh), [0.75, gv]),
             ];
             if let Some((r0, g0)) = prev {
                 // Left is +left offset. Counter-clockwise from above: left -> centre -> next centre -> next left.

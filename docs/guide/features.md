@@ -10,6 +10,8 @@ Everything a Groundtruth track carries today, wherever the data allows. How each
 - Its surface from OSM: asphalt, gravel or dirt, each with its own grip, sound, texture and camber.
   On unsealed roads the AI is told to slow down, and the track is tagged `gravel` (and `rally` when
   more than half is unsealed).
+- Bridges from OSM: the road crosses level on a concrete deck with parapets and piers, over the
+  valley as it is. Tunnels are laid level too, through an open cutting.
 - Grass verges, and the ground out to 250 m either side shaped from the DEM, with cuttings and
   embankments where the road meets it. In Spain, France and Portugal the ground carries the real
   aerial photo (PNOA, BD ORTHO, DGT; 0.5 m per pixel by default), and in Spain and France it is
