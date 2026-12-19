@@ -76,8 +76,9 @@ wear and bumps), `side` and `side_unsealed` for side roads (not valid track), `g
 The game lists tracks from three tables in its own package (`system\tracks.table`,
 `track_containers.table`, `track_layouts.table`). `groundtruth_tracks_registry.kspkg` is those
 tables with every installed Groundtruth track added, rebuilt from the `<id>.groundtruth.json` beside
-each package at every install. Each direction gets a base layout and three events: **A to B**,
-**Time Attack** and **Hot lap**.
+each package at every install. Each direction gets a base layout and five events: **A to B**,
+**Time Attack**, **Hot lap**, **Race** and **Hot Stint**, the last two because the game's own
+tracks all have them and its single-player lists look for them.
 
 Another tool that also adds tracks this way would have its own registry; whichever the game reads
 last lists its tracks.

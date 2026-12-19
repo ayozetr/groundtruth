@@ -896,6 +896,19 @@ pub fn registry_rows(r: &Registration) -> (Value, Vec<Value>, Vec<Value>) {
                 l.grid,
             ),
             ("Hotlap", vec!["is_hotlap", "is_default"], vec![c("spawnpoints")], 1),
+            // The modes the game's own tracks all have: single-player track lists ask for them.
+            (
+                "Race",
+                vec!["is_instant_race", "is_default"],
+                vec![c("spawnpoints")],
+                l.grid,
+            ),
+            (
+                "Hot Stint",
+                vec!["is_hot_stint", "is_default"],
+                vec![c("spawnpoints")],
+                1,
+            ),
         ];
         for (j, (event, flags, paths, drivers)) in events.into_iter().enumerate() {
             let mut row = json!({
@@ -917,7 +930,8 @@ pub fn registry_rows(r: &Registration) -> (Value, Vec<Value>, Vec<Value>) {
             }
             containers.push(json!({ "track_containers_content": row }));
         }
-        layouts.push(json!({ "track_layout_content": { "track_name": r.name, "layout_name": l.name } }));
+        layouts.push(json!({ "track_layout_content": {
+            "track_name": r.name, "layout_name": l.name, "is_polesitter_on_left": true } }));
     }
     (track, containers, layouts)
 }
@@ -990,13 +1004,18 @@ mod tests {
         };
         let (track, containers, layouts) = registry_rows(&r);
         assert_eq!(track["track_content"]["file_path"], "content\\tracks\\gt_x\\gt_x.scene");
-        assert_eq!(containers.len(), 4);
+        assert_eq!(containers.len(), 6);
+        let race = containers
+            .iter()
+            .find(|c| c["track_containers_content"]["is_instant_race"] == true)
+            .expect("a race event");
+        assert_eq!(race["track_containers_content"]["max_drivers"], 5);
         assert_eq!(layouts.len(), 1);
         let ids: std::collections::HashSet<_> = containers
             .iter()
             .map(|c| c["track_containers_content"]["backend_id"].as_i64().unwrap())
             .collect();
-        assert_eq!(ids.len(), 4);
+        assert_eq!(ids.len(), 6, "each event its own backend id");
         assert!(
             containers
                 .iter()
