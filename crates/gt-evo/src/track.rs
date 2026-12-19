@@ -228,16 +228,42 @@ fn ortho_material(root: &str, i: usize) -> String {
     format!("{root}\\materials\\ortho_{i:03}.material")
 }
 
-/// An orthophoto's material: the game's tyre-barrier material (a plain `UberMaterial`) with our
-/// image for colour, no normal, roughness or occlusion maps, matt, UVs as given.
-fn ortho_material_data(texture: &str) -> Value {
+/// The game's own plain textured material our photos and colours stand on.
+pub const PHOTO_BASE: &str = "content\\tracks\\common_assets\\materials\\tyrebarriers.material";
+
+/// An orthophoto's (or a colour's) material: the game's tyre-barrier material (a plain
+/// `UberMaterial`) with our image for colour, no normal, roughness or occlusion maps, matt, UVs as
+/// given. With `base`, that material as the game has it (JSON), the result is a whole material of
+/// its own, as the game's track materials are; the game streams the textures of those in full,
+/// while those a derived material only swaps in stayed at their smallest mips. Without, a thin one
+/// standing on the game's.
+fn ortho_material_data(texture: &str, base: Option<&Value>) -> Value {
     let f = |v: f32| json!({ "asFloat": v });
     let vars = json!({
         "Base_HasBaseColorMap": f(1.0), "Base_HasNormalMap": f(0.0), "Base_HasRoughnessMap": f(0.0),
         "Base_HasAmbientOcclusionMap": f(0.0), "Base_Roughness": f(0.92), "Base_Metalness": f(0.0),
         "Base_Reflectance": f(0.35), "Base_MicroShadows": f(0.0),
         "Base_UVscale": { "asVector2": { "x": 1.0, "y": 1.0 } },
+        // White, as the game's ground material has it: the image's colour as it is.
+        "Base_Basecolor": { "asVector4": { "x": 1.0, "y": 1.0, "z": 1.0, "w": 1.0 } },
     });
+    if let Some(base) = base {
+        let mut m = base.clone();
+        let res = m["resources"].as_object_mut().map(std::mem::take).unwrap_or_default();
+        let res: serde_json::Map<String, Value> = res
+            .into_iter()
+            .map(|(k, v)| if k.starts_with("Base_") { (k, json!({})) } else { (k, v) })
+            .collect();
+        m["resources"] = Value::Object(res);
+        m["resources"]["Base_BaseColorMap"] = json!({ "texture": texture });
+        for (k, v) in vars.as_object().expect("an object") {
+            m["variables"][k] = v.clone();
+        }
+        if let Some(o) = m.as_object_mut() {
+            o.remove("baseMaterialPath");
+        }
+        return m;
+    }
     let overrides: serde_json::Map<String, Value> = vars
         .as_object()
         .expect("an object")
@@ -246,7 +272,7 @@ fn ortho_material_data(texture: &str) -> Value {
         .collect();
     json!({
         "materialType": "UberMaterial",
-        "baseMaterialPath": "content\\tracks\\common_assets\\materials\\tyrebarriers.material",
+        "baseMaterialPath": PHOTO_BASE,
         "resources": { "Base_BaseColorMap": { "texture": texture } },
         "overrideResources": { "Base_BaseColorMap": true },
         "variables": vars,
@@ -502,7 +528,9 @@ fn gate_quad(gate: &[Pose; 2], depth: f32) -> Value {
 }
 
 impl Package {
-    pub fn build(t: &Track, schemas: &Schemas) -> Result<Self> {
+    /// `photo_base`: the game's [`PHOTO_BASE`] material as JSON, read from the user's game (see
+    /// [`ortho_material_data`]).
+    pub fn build(t: &Track, schemas: &Schemas, photo_base: Option<&Value>) -> Result<Self> {
         let id = &t.id;
         let root = root(id);
         let enc = |name: &str, v: Value| -> Result<Vec<u8>> { schemas.encode(name, v) };
@@ -527,7 +555,7 @@ impl Package {
             files.push((format!("{tex}mips"), mips));
             files.push((
                 ortho_material(&root, i),
-                enc("MaterialData", ortho_material_data(&tex))?,
+                enc("MaterialData", ortho_material_data(&tex, photo_base))?,
             ));
         }
 
@@ -545,7 +573,7 @@ impl Package {
             files.push((format!("{tex}mips"), mips));
             files.push((
                 colour_material(&root, name),
-                enc("MaterialData", ortho_material_data(&tex))?,
+                enc("MaterialData", ortho_material_data(&tex, photo_base))?,
             ));
         }
 

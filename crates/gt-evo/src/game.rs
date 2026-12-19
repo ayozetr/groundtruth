@@ -58,6 +58,15 @@ impl Game {
         self.dir.join("content.kspkg")
     }
 
+    /// The game's material our photos stand on, as JSON (read from its own package, never shipped).
+    pub fn photo_base(&self, schemas: &Schemas) -> Result<serde_json::Value> {
+        let len = self
+            .patch_state()
+            .map_or(std::fs::metadata(self.content())?.len(), |s| s.original_len);
+        let bytes = Reader::open_at(&self.content(), len)?.read(track::PHOTO_BASE)?;
+        schemas.to_json("MaterialData", &bytes)
+    }
+
     /// Our folder beside the mods folder: installed packages, their registrations, the patch's
     /// lengths.
     pub fn store(&self) -> PathBuf {
@@ -142,7 +151,8 @@ pub fn install(kspkg: &Path, game: &Game) -> Result<PathBuf> {
     );
     // EVO keeps content.kspkg open while it runs: check before touching anything. Under Proton
     // nothing locks the file against us, so look for the game's process too.
-    ensure!(!running(), "Assetto Corsa EVO is running: close it first");
+    // (Not in tests: they mustn't depend on whether the game is open on this machine.)
+    ensure!(cfg!(test) || !running(), "Assetto Corsa EVO is running: close it first");
     std::fs::OpenOptions::new()
         .append(true)
         .open(game.content())
