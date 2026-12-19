@@ -1,3 +1,5 @@
 /target
 /tracks
 *.part
+# Private notes, kept off the repository
+/docs/personal/
