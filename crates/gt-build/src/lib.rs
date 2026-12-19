@@ -1257,6 +1257,9 @@ pub fn build(o: &Options, plan: Plan, progress: &mut dyn FnMut(Event)) -> Result
             lamps.len(),
             scattered.len()
         );
+        // For a game without models of its own (AC): posts, rocks and shrubs of ours.
+        let own: Vec<_> = posts.iter().chain(&scattered).cloned().collect();
+        meshes.extend(gt_mesh::dressing::meshes(&own));
         props.extend(posts);
         props.extend(mirrors);
         props.extend(lamps);

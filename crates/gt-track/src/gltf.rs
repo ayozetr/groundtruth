@@ -28,11 +28,12 @@ fn kind_name(k: Kind) -> &'static str {
         Kind::Sign => "sign",
         Kind::Marking => "marking",
         Kind::Structure => "structure",
+        Kind::Prop => "prop",
     }
 }
 
 /// Flat-colour materials: one per kind, per surface for roads, per style for building walls.
-const KINDS: [(Kind, Surface, u8, &str, [f32; 4]); 18] = [
+const KINDS: [(Kind, Surface, u8, &str, [f32; 4]); 21] = [
     (Kind::Road, Surface::Asphalt, 0, "road", [0.28, 0.28, 0.29, 1.0]),
     (Kind::Verge, Surface::Asphalt, 0, "verge", [0.29, 0.41, 0.18, 1.0]),
     (Kind::Terrain, Surface::Asphalt, 0, "terrain", [0.38, 0.40, 0.24, 1.0]),
@@ -66,6 +67,9 @@ const KINDS: [(Kind, Surface, u8, &str, [f32; 4]); 18] = [
         [0.50, 0.38, 0.26, 1.0],
     ),
     (Kind::Barrier, Surface::Asphalt, 4, "hedge", [0.24, 0.38, 0.17, 1.0]),
+    (Kind::Prop, Surface::Asphalt, 0, "marker_post", [0.92, 0.92, 0.90, 1.0]),
+    (Kind::Prop, Surface::Asphalt, 1, "rock", [0.50, 0.48, 0.45, 1.0]),
+    (Kind::Prop, Surface::Asphalt, 2, "shrub", [0.27, 0.38, 0.19, 1.0]),
     (
         Kind::Barrier,
         Surface::Asphalt,
@@ -97,7 +101,7 @@ fn material_of(m: &Mesh) -> usize {
     } else {
         Surface::Asphalt
     };
-    let style = if matches!(m.kind, Kind::Building | Kind::Barrier) {
+    let style = if matches!(m.kind, Kind::Building | Kind::Barrier | Kind::Prop) {
         m.style
     } else {
         0

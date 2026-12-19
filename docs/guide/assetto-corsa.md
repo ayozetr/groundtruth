@@ -42,6 +42,7 @@ AC reads physics from mesh names: a leading digit makes a mesh a physics surface
 | Roof | `ROOF_nnn` | roof | none |
 | Sign | `SIGNS_nnn` | the sign atlas | none |
 | Marking | `MARKING_nnn` | paint | none |
+| Prop (marker posts, rocks, shrubs) | `PROPS_nnn` | post, rock, or shrub (ksTree, alpha-tested) | none |
 | Structure (bridges, footways) | `1WALL_BRIDGE_nnn`, `1WALL_SIDEWALK_nnn` | concrete | solid |
 | Barrier | `1WALL_BARRIER_…` | rail, wire or wooden fence (alpha-tested), stone or hedge | solid |
 | Wall (ends, trunks) | `1WALL_…` | grass, unseen | solid |

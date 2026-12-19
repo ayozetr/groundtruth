@@ -130,6 +130,57 @@ pub fn facade(plaster: [f32; 3]) -> Image {
     img
 }
 
+/// A marker post round its four sides (`v` 0 at the top, 1.2 m down to 0.2 m under the ground):
+/// white, with a black band near the top and a reflector in it.
+pub fn marker_post() -> Image {
+    let (w, h) = (64u32, 128u32);
+    let mut img = Image::new(w, h);
+    for y in 0..h {
+        for x in 0..w {
+            let (u, v) = ((x as f32 + 0.5) / w as f32, (y as f32 + 0.5) / h as f32);
+            let grain = 0.94 + 0.06 * fbm(u, v, 8, 87);
+            // Each side is a quarter of `u`; the band from 0.12 to 0.3 of the height.
+            let side = (u * 4.0).fract();
+            let c = if (0.12..0.3).contains(&v) {
+                if (0.3..0.7).contains(&side) && (0.17..0.25).contains(&v) {
+                    shade([235.0, 225.0, 205.0], 1.0)
+                } else {
+                    shade([28.0, 28.0, 30.0], grain)
+                }
+            } else {
+                shade([238.0, 238.0, 232.0], grain)
+            };
+            img.put(x, y, c);
+        }
+    }
+    img
+}
+
+/// Bare rock, 2 m square: grey with lichen-brown patches and dark cracks.
+pub fn rock() -> Image {
+    let s = 128u32;
+    let mut img = Image::new(s, s);
+    for y in 0..s {
+        for x in 0..s {
+            let (u, v) = ((x as f32 + 0.5) / s as f32, (y as f32 + 0.5) / s as f32);
+            let grain = fbm(u, v, 16, 89);
+            let patch = fbm(u, v, 4, 91);
+            let crack = if (fbm(u, v, 8, 93) - 0.5).abs() < 0.015 {
+                0.6
+            } else {
+                1.0
+            };
+            let base = if patch > 0.62 {
+                [124.0, 112.0, 92.0]
+            } else {
+                [128.0, 124.0, 118.0]
+            };
+            img.put(x, y, shade(base, (0.75 + 0.4 * grain) * crack));
+        }
+    }
+    img
+}
+
 /// A clipped hedge, 2 m square: dense leaves in several greens, darker in the gaps.
 pub fn hedge() -> Image {
     let s = 256u32;

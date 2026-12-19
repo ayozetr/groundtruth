@@ -20,7 +20,8 @@ The work towards 0.1.
   OSM (the game's own fences and hedge in EVO).
 - Side roads: the first 40 m of every road meeting the stage, off the track.
 - EVO: the roadside dressed with the game's own models: marker posts, mirrors at blind junctions,
-  street lamps through villages, rocks and shrubs of the region.
+  street lamps through villages, rocks and shrubs of the region. AC: marker posts, rocks and
+  shrubs of our own.
 - Footways with raised kerbs where OSM maps them.
 - Bridges laid level across their valleys, on a concrete deck with parapets and piers (the game's
   own concrete in EVO); tunnels laid level through the hill, in a concrete tube with portals.

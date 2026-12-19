@@ -67,6 +67,31 @@ pub fn wood_fence() -> Image {
     img
 }
 
+/// A shrub, 128 x 128: a round, ragged bush of small leaves from the ground up, transparent round
+/// it. Alpha is 0 or 255 (for alpha testing).
+pub fn shrub() -> Image {
+    let s = 128u32;
+    let mut img = Image::new(s, s);
+    for y in 0..s {
+        for x in 0..s {
+            let (u, v) = ((x as f32 + 0.5) / s as f32 - 0.5, (y as f32 + 0.5) / s as f32);
+            // A rounded clump sitting on the ground (`v` 1 at the foot), its edge ragged by leaf
+            // clumps.
+            let ragged = 1.0 + 0.12 * (hash(x / 6, y / 6, 95) - 0.5);
+            let inside = v < 0.99 && (u / 0.46).powi(2) + ((v - 0.58) / 0.42).powi(2) < ragged;
+            let leaf = hash(x / 2, y / 2, 97);
+            let c = if inside && leaf > 0.12 {
+                let light = 0.65 + 0.35 * (1.0 - v) + 0.2 * leaf;
+                [(58.0 * light) as u8, (88.0 * light) as u8, (40.0 * light) as u8, 255]
+            } else {
+                [0, 0, 0, 0]
+            };
+            img.put(x, y, c);
+        }
+    }
+    img
+}
+
 /// A guardrail, 128 x 64: a galvanised W-beam along the top and a post in the middle of each tile,
 /// the rest transparent (alpha 0) for alpha testing. `u` runs along the rail, a tile every 2 m;
 /// `v` from 0.15 m below the road (bottom) to 0.85 m above it (top).

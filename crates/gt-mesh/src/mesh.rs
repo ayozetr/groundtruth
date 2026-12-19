@@ -33,6 +33,9 @@ pub enum Kind {
     Marking,
     /// Bridge decks, parapets and piers: concrete, visible and solid.
     Structure,
+    /// Small roadside things drawn by our own code, for a game without models of its own: visual
+    /// only. Style 0 marker posts, 1 rocks, 2 shrubs (crossed alpha-tested sprites).
+    Prop,
 }
 
 #[derive(Debug, Clone)]

@@ -81,6 +81,15 @@ fn ac_name(m: &Mesh, counters: &mut HashMap<Kind, usize>) -> (String, String) {
                 _ => "stone",
             },
         ),
+        // No leading digit: seen, not solid. Posts, rocks and shrubs of our own.
+        Kind::Prop => (
+            format!("PROPS_{k:03}"),
+            match m.style {
+                0 => "post",
+                1 => "rock",
+                _ => "shrub",
+            },
+        ),
         // Solid, and seen: bridges.
         Kind::Structure => (format!("1WALL_{}", m.name.to_ascii_uppercase()), "concrete"),
         Kind::Wall => (
@@ -140,6 +149,9 @@ fn materials(images: &[gt_mesh::Image]) -> (Vec<(String, Vec<u8>)>, Vec<Material
             dds::encode_dxt1(&gt_track::sprites::wood_fence()),
         ),
         ("hedge.dds".to_string(), dds::encode_dxt1(&textures::hedge())),
+        ("post.dds".to_string(), dds::encode_dxt1(&textures::marker_post())),
+        ("rock.dds".to_string(), dds::encode_dxt1(&textures::rock())),
+        ("shrub.dds".to_string(), dds::encode_dxt1(&gt_track::sprites::shrub())),
     ];
     let mut materials = vec![
         Material::per_pixel("road", "road.dds", 0.35, 0.42, 0.06, 28.0),
@@ -159,6 +171,9 @@ fn materials(images: &[gt_mesh::Image]) -> (Vec<(String, Vec<u8>)>, Vec<Material
         Material::per_pixel_cutout("wire_fence", "wire_fence.dds", 0.4, 0.5, 0.3, 30.0),
         Material::per_pixel_cutout("wood_fence", "wood_fence.dds", 0.4, 0.5, 0.02, 10.0),
         Material::per_pixel("hedge", "hedge.dds", 0.36, 0.44, 0.005, 12.0),
+        Material::per_pixel("post", "post.dds", 0.4, 0.5, 0.1, 20.0),
+        Material::per_pixel("rock", "rock.dds", 0.36, 0.44, 0.01, 8.0),
+        Material::tree("shrub", "shrub.dds"),
     ];
     for (i, img) in images.iter().enumerate() {
         let name = ortho_material(i);

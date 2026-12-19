@@ -4,11 +4,14 @@
 //! them out. None is solid, so they stand where a car rarely goes: on the verge's outer half, or
 //! beyond it.
 
+use crate::local;
+use crate::mesh::{Kind, Mesh};
 use crate::profile::{Profile, Structure};
 use crate::props::{Prop, PropKind};
 use crate::road::VERGE;
 use crate::side_roads::{SideRoad, point_at};
 use crate::terrain::SINK;
+use std::collections::BTreeMap;
 
 /// Marker posts stand this far out from the carriageway's edge.
 pub const POST_OUT_M: f64 = 1.0;
@@ -231,6 +234,139 @@ pub fn scatter(
     out
 }
 
+/// Marker posts, rocks and shrubs as meshes of our own (`props_###`, `Kind::Prop`), for a game
+/// that has no models for them (AC), grouped by 250 m square and by kind. A post is a 10 cm
+/// square prism 1 m tall; a rock a lumpy body of 14 faces, as tall as asked and about 1.4 times
+/// as wide; a shrub two crossed sprites. Mirrors and lamps are left out.
+pub fn meshes(props: &[Prop]) -> Vec<Mesh> {
+    const CELL_M: f32 = 250.0;
+    let mut groups: BTreeMap<(i64, i64, u8), Mesh> = BTreeMap::new();
+    for (k, q) in props.iter().enumerate() {
+        let style = match q.kind {
+            PropKind::MarkerPost => 0,
+            PropKind::Rock => 1,
+            PropKind::Shrub => 2,
+            _ => continue,
+        };
+        let key = (
+            (q.pos[0] / CELL_M).floor() as i64,
+            (q.pos[1] / CELL_M).floor() as i64,
+            style,
+        );
+        let m = groups.entry(key).or_insert_with(|| {
+            let mut m = Mesh::new("", Kind::Prop);
+            m.style = style;
+            m.cast_shadows = style == 1;
+            m
+        });
+        let [x, y, z] = q.pos.map(f64::from);
+        let a = q.heading as f64;
+        match style {
+            0 => post(m, x, y, z, a),
+            1 => rock(m, x, y, z, a, q.length as f64, k as i64),
+            _ => shrub(m, x, y, z, a, q.length as f64),
+        }
+    }
+    let mut out = Vec::new();
+    for ((_, _, style), mut m) in groups {
+        m.name = format!("props_{}_{:03}", ["post", "rock", "shrub"][style as usize], out.len());
+        m.compute_normals();
+        if style == 2 {
+            // Sprites keep an up normal, as the trees do.
+            m.normals.iter_mut().for_each(|n| *n = [0.0, 0.0, 1.0]);
+        }
+        out.push(m);
+    }
+    out
+}
+
+/// A marker post: four sides (`u` round it, `v` 0 at the top) and a top.
+fn post(m: &mut Mesh, x: f64, y: f64, z: f64, a: f64) {
+    let r = 0.05;
+    let corner = |k: usize| {
+        let t = a + std::f64::consts::FRAC_PI_4 + k as f64 * std::f64::consts::FRAC_PI_2;
+        (
+            x + t.cos() * r * std::f64::consts::SQRT_2,
+            y + t.sin() * r * std::f64::consts::SQRT_2,
+        )
+    };
+    for k in 0..4 {
+        let (c0, c1) = (corner(k), corner(k + 1));
+        let u = k as f32 * 0.25;
+        let q = [
+            m.push_vertex(local(c0.0, c0.1, z - 0.2), [u, 1.0]),
+            m.push_vertex(local(c1.0, c1.1, z - 0.2), [u + 0.25, 1.0]),
+            m.push_vertex(local(c1.0, c1.1, z + 1.0), [u + 0.25, 0.0]),
+            m.push_vertex(local(c0.0, c0.1, z + 1.0), [u, 0.0]),
+        ];
+        // Corners go anticlockwise seen from above: this winding faces out.
+        m.push_quad(q[0], q[1], q[2], q[3]);
+    }
+    let top: Vec<u32> = (0..4)
+        .map(|k| {
+            let c = corner(k);
+            m.push_vertex(local(c.0, c.1, z + 1.0), [0.1, 0.02])
+        })
+        .collect();
+    m.push_quad(top[0], top[1], top[2], top[3]);
+}
+
+/// A rock: a ring of six points round its waist and three round its shoulders, a top and a foot
+/// sunk in the ground, each pushed in or out a little (the same every time for the same `seed`).
+fn rock(m: &mut Mesh, x: f64, y: f64, z: f64, a: f64, height: f64, seed: i64) {
+    let w = height * 0.7;
+    let jitter = |k: i64| 0.75 + 0.5 * hash(seed, k, 9);
+    let ring = |n: usize, r: f64, h: f64, phase: f64, salt: i64| -> Vec<[f32; 3]> {
+        (0..n)
+            .map(|k| {
+                let t = a + phase + k as f64 * std::f64::consts::TAU / n as f64;
+                let rr = r * jitter(salt + k as i64);
+                local(
+                    x + t.cos() * rr,
+                    y + t.sin() * rr,
+                    z + h * jitter(salt + 20 + k as i64).min(1.1),
+                )
+            })
+            .collect()
+    };
+    let waist = ring(6, w, height * 0.35, 0.0, 0);
+    let shoulder = ring(3, w * 0.6, height * 0.8, 0.5, 40);
+    let foot = local(x, y, z - height * 0.3);
+    let top = local(x + w * 0.1 * (jitter(60) - 1.0), y, z + height);
+    let uv = |p: [f32; 3]| [p[0] * 0.5, p[1] * 0.5 + p[2] * 0.5];
+    let tri = |m: &mut Mesh, p: [[f32; 3]; 3]| {
+        let v = p.map(|q| m.push_vertex(q, uv(q)));
+        m.triangles.push(v);
+    };
+    for k in 0..6 {
+        let (a0, a1) = (waist[k], waist[(k + 1) % 6]);
+        // Down to the foot, then up to the shoulder nearest this side.
+        tri(m, [a1, a0, foot]);
+        let s = shoulder[k / 2];
+        tri(m, [a0, a1, s]);
+    }
+    for k in 0..3 {
+        let (s0, s1) = (shoulder[k], shoulder[(k + 1) % 3]);
+        // The waist point between two shoulders fills the gap under them.
+        tri(m, [s0, waist[(2 * k + 2) % 6], s1]);
+        tri(m, [s0, s1, top]);
+    }
+}
+
+/// A shrub: two crossed sprites `height` tall and as wide, both faces each.
+fn shrub(m: &mut Mesh, x: f64, y: f64, z: f64, a: f64, height: f64) {
+    let half = height / 2.0;
+    for t in [a, a + std::f64::consts::FRAC_PI_2] {
+        let (dx, dy) = (t.cos() * half, t.sin() * half);
+        let v0 = m.push_vertex(local(x - dx, y - dy, z - 0.1), [0.0, 1.0]);
+        let v1 = m.push_vertex(local(x + dx, y + dy, z - 0.1), [1.0, 1.0]);
+        let v2 = m.push_vertex(local(x + dx, y + dy, z + height), [1.0, 0.0]);
+        let v3 = m.push_vertex(local(x - dx, y - dy, z + height), [0.0, 0.0]);
+        m.push_quad(v0, v1, v2, v3);
+        m.push_quad(v0, v3, v2, v1);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -337,5 +473,51 @@ mod tests {
             scatter(&p, 100.0, |_, _| 100.0, |_, _| true),
             "the same every time"
         );
+    }
+
+    #[test]
+    fn posts_rocks_and_shrubs_become_meshes() {
+        let p = stage();
+        let mut props = marker_posts(&p, 100.0, |_, _| false, &[]);
+        props.extend(scatter(&p, 100.0, |_, _| 100.0, |_, _| true));
+        let ms = meshes(&props);
+        for style in 0..3u8 {
+            assert!(
+                ms.iter().any(|m| m.style == style && m.kind == Kind::Prop),
+                "style {style}"
+            );
+        }
+        let rocks = props.iter().filter(|q| q.kind == PropKind::Rock).count();
+        let tris: usize = ms.iter().filter(|m| m.style == 1).map(|m| m.triangles.len()).sum();
+        assert_eq!(tris, rocks * 18);
+    }
+
+    #[test]
+    fn a_rock_is_closed_and_faces_out() {
+        let mut m = Mesh::new("r", Kind::Prop);
+        rock(&mut m, 0.0, 0.0, 0.0, 0.3, 1.0, 7);
+        assert_eq!(m.triangles.len(), 18);
+        let mid = [0.0f32, 0.0, 0.4];
+        let mut volume = 0.0f32;
+        for t in &m.triangles {
+            let v = t.map(|i| m.positions[i as usize]);
+            let (a, b) = (
+                [0, 1, 2].map(|k| v[1][k] - v[0][k]),
+                [0, 1, 2].map(|k| v[2][k] - v[0][k]),
+            );
+            let n = [
+                a[1] * b[2] - a[2] * b[1],
+                a[2] * b[0] - a[0] * b[2],
+                a[0] * b[1] - a[1] * b[0],
+            ];
+            let c = [0, 1, 2].map(|k| (v[0][k] + v[1][k] + v[2][k]) / 3.0 - mid[k]);
+            assert!(n[0] * c[0] + n[1] * c[1] + n[2] * c[2] > 0.0, "a face looks in: {v:?}");
+            // Signed volume against the origin: positive for a closed, outward-facing body.
+            volume += (v[0][0] * (v[1][1] * v[2][2] - v[1][2] * v[2][1])
+                - v[0][1] * (v[1][0] * v[2][2] - v[1][2] * v[2][0])
+                + v[0][2] * (v[1][0] * v[2][1] - v[1][1] * v[2][0]))
+                / 6.0;
+        }
+        assert!(volume > 0.1, "{volume}");
     }
 }

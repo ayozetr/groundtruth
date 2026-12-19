@@ -48,6 +48,7 @@ Everything a Groundtruth track carries today, wherever the data allows. How each
 - Textures in DXT1 (AC); in EVO, the game's own materials and models (see [Assetto Corsa EVO](evo.md)).
 - In EVO, the roadside dressed with the game's own models: marker posts, a convex mirror at blind
   junctions, street lamps through villages, and rocks and shrubs of the region beyond the verge.
+  In AC, the same marker posts, rocks and shrubs drawn by our own code.
 - A start grid (up to 5 cars), timing gates, a hot-lap start, invisible walls at both ends.
 - An AI racing line (minimum curvature, 1 m clear of each edge) with a speed profile, and pace
   hints that stop the AI after the finish.

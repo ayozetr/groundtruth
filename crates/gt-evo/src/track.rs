@@ -96,6 +96,8 @@ fn look(m: &Mesh) -> Option<(&'static (&'static str, &'static str), Option<&'sta
         Kind::Sign => (&SAND, None, true),
         // Our tree sprites need a texture of their own: the game's trees stand in (props).
         Kind::Tree => return None,
+        // Our posts, rocks and shrubs: the game's own stand in (props).
+        Kind::Prop => return None,
     })
 }
 

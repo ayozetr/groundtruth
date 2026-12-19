@@ -97,7 +97,9 @@ climb over the hill).
   road and its verges, all solid: dry-stone walls 1.2 m high, fences 1.4 m (posts and wire; wooden
   when `fence_type` is wood, split rail, picket, pole, panel or railing, or `material=wood`, then
   1.2 m), hedges 1.5 m high and 0.8 m thick.
-- **Roadside dressing** (props for a game with models of its own; none solid):
+- **Roadside dressing** (props for a game with models of its own, and for AC our own meshes of
+  the posts, rocks and shrubs: a 10 cm white post with a black band and a reflector, a lumpy
+  18-face rock, two crossed sprites of a bush; none solid):
   - marker posts 1 m outside each edge, every 50 m, every 25 m in bends under 300 m radius and
     every 12.5 m under 120 m (the mean radius over 30 m, so OSM's corner at a junction's node
     doesn't count as a bend); none on bridges, along guardrails or within 12 m of a junction;
