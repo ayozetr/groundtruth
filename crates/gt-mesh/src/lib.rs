@@ -12,6 +12,7 @@ pub mod mesh;
 pub mod profile;
 pub mod props;
 pub mod road;
+pub mod side_roads;
 pub mod surface;
 pub mod terrain;
 pub mod trees;

@@ -267,6 +267,11 @@ fn event_in(lang: Lang, e: &Event) -> String {
             format!("{} km sin asfaltar", words.first().unwrap_or(&"?").replace('.', ","))
         }
         Stage::Route if t.starts_with("warning") => "Hay curvas demasiado cerradas para dibujarlas limpias".into(),
+        Stage::Geometry if t.contains("side roads") => match first_num() {
+            Some(1) => "1 cruce con otra carretera".into(),
+            Some(n) => format!("{n} cruces con otras carreteras"),
+            None => t.into(),
+        },
         Stage::Geometry => "Calzada, arcenes y terreno hechos".into(),
         Stage::Buildings if t.starts_with("asking") => "Pidiendo los edificios a OpenStreetMap".into(),
         Stage::Buildings => match first_num() {
@@ -334,6 +339,11 @@ mod tests {
                 "815 edificios",
             ),
             (Stage::Trees, "214 in 12 meshes", "214 árboles"),
+            (
+                Stage::Geometry,
+                "7 side roads at the junctions",
+                "7 cruces con otras carreteras",
+            ),
             (
                 Stage::Barriers,
                 "12 guardrails, 1527 walls and barriers from the map in 31 meshes",

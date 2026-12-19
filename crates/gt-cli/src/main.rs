@@ -80,6 +80,9 @@ enum Command {
         /// Guardrails where the ground drops beside the road, and walls from OSM: auto (yes), none.
         #[arg(long, value_enum, default_value = "auto")]
         barriers: Trees,
+        /// The first metres of every road meeting the stage: auto (yes), none.
+        #[arg(long, value_enum, default_value = "auto")]
+        side_roads: Trees,
         /// Buildings from the Catastro (Spain only): auto (yes), none.
         #[arg(long, value_enum, default_value = "auto")]
         buildings: Trees,
@@ -172,6 +175,7 @@ fn main() -> Result<()> {
             buildings,
             building_reach,
             barriers,
+            side_roads,
             layouts,
             ai_line,
         } => {
@@ -197,6 +201,7 @@ fn main() -> Result<()> {
                     tree_reach,
                     buildings: buildings == Trees::Auto,
                     barriers: barriers == Trees::Auto,
+                    side_roads: side_roads == Trees::Auto,
                     building_reach,
                     directions: match layouts {
                         Layouts::Forward => gt_track::Directions::Forward,

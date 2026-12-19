@@ -34,6 +34,7 @@ AC reads physics from mesh names: a leading digit makes a mesh a physics surface
 | Neutral kind | KN5 name | Material | Physics |
 |---|---|---|---|
 | Road (asphalt / gravel / dirt) | `1ROAD_nnn`, `1GRAVEL_nnn`, `1DIRT_nnn` | road, gravel, dirt | drivable, valid track |
+| Side road | `1SIDE_nnn` | road, gravel or dirt | drivable with the road's grip, off track |
 | Verge | `1GRASS_Vnnn` | grass | drivable, off track |
 | Terrain | `1GRASS_Tnnn` | terrain or its orthophoto | drivable, off track |
 | Tree | `TREES_nnn` | tree (alpha-tested) | none |
@@ -47,7 +48,7 @@ code or is a PNOA orthophoto, encoded as DXT1 with mips. Materials use `ksPerPix
 `ksPerPixelAT` (alpha test) for tree sprites and the guardrail.
 
 `surfaces.ini` defines ROAD (friction 0.98), GRASS (0.75, not valid track), GRAVEL and DIRT with
-their own friction, sound and bumps. Unsealed roads tag the track `gravel`, and `rally` when more
+their own friction, sound and bumps, and SIDE (0.96, not valid track) for side roads. Unsealed roads tag the track `gravel`, and `rally` when more
 than half is unsealed; their AI hints slow the AI down.
 
 ## AI

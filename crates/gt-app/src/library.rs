@@ -26,6 +26,8 @@ pub struct Settings {
     pub reach: f64,
     /// Also write an Assetto Corsa EVO package (when EVO is installed).
     pub evo: bool,
+    /// The first metres of the roads meeting the stage.
+    pub side_roads: bool,
 }
 
 /// The command line's defaults.
@@ -42,6 +44,7 @@ impl Default for Settings {
             barriers: true,
             reach: 250.0,
             evo: false,
+            side_roads: true,
         }
     }
 }

@@ -17,6 +17,7 @@ The work towards 0.1.
 - Trees where ESA WorldCover maps forest, with real canopy heights in Spain.
 - Buildings from the Catastro in Spain and from OSM elsewhere.
 - Guardrails where the ground drops beside the road, and walls and barriers from OSM.
+- Side roads: the first 40 m of every road meeting the stage, off the track.
 - One direction or both; grid, timing gates, hot-lap start, end walls.
 - A minimum-curvature AI racing line with a speed profile; TV replay cameras.
 - Pace notes: every bend graded from the AI line, read from the start gate.

@@ -661,6 +661,12 @@ fn legend(app: &mut App, ui: &mut egui::Ui) {
                 swatch_row(ui, theme::RAIL, |ui| {
                     ui.checkbox(&mut s.barriers, t("Guardarraíles y muros", "Guardrails and walls"));
                 });
+                swatch_row(ui, theme::ROAD, |ui| {
+                    ui.checkbox(
+                        &mut s.side_roads,
+                        t("Cruces con otras carreteras", "Roads at the junctions"),
+                    );
+                });
                 swatch_row(ui, theme::PHOTO, |ui| {
                     ui.checkbox(&mut s.ortho, t("Ortofoto (en España)", "Aerial photo (in Spain)"));
                 });

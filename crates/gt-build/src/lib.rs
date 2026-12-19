@@ -89,6 +89,8 @@ pub struct Options {
     pub trees: bool,
     /// Guardrails where the ground drops beside the road, and walls and barriers from the map.
     pub barriers: bool,
+    /// The first metres of every road meeting the stage.
+    pub side_roads: bool,
     pub tree_spacing: f64,
     pub tree_reach: f64,
     pub buildings: bool,
@@ -427,6 +429,8 @@ pub fn generate(o: &Options, progress: &mut dyn FnMut(Event)) -> Result<Option<P
 /// heights, bends and surfaces) and then to build it.
 pub struct Plan {
     client: Client,
+    /// The roads around the route, for the side roads at its junctions.
+    data: osm::RoadData,
     route: route::Route,
     /// The names of the roads it follows, in order.
     pub names: Vec<String>,
@@ -583,6 +587,7 @@ pub fn plan(o: &Options, progress: &mut dyn FnMut(Event)) -> Result<Plan> {
     );
     Ok(Plan {
         client,
+        data,
         route: r,
         names,
         frame,
@@ -609,6 +614,7 @@ pub fn build(o: &Options, plan: Plan, progress: &mut dyn FnMut(Event)) -> Result
     }
     let Plan {
         client,
+        data,
         route: r,
         names,
         frame,
@@ -640,6 +646,38 @@ pub fn build(o: &Options, plan: Plan, progress: &mut dyn FnMut(Event)) -> Result
         ground.len()
     );
     meshes.extend(ground);
+
+    // The roads meeting the stage, their first metres (not driveways or car parks).
+    let side = if o.side_roads {
+        let ways: Vec<gt_mesh::side_roads::RoadLine> = data
+            .ways
+            .iter()
+            .filter(|w| !matches!(w.tag("service"), Some("driveway" | "parking_aisle" | "drive-through")))
+            .map(|w| {
+                let line = w
+                    .nodes
+                    .iter()
+                    .filter_map(|id| data.nodes.get(id))
+                    .map(|q| frame.to_en(*q))
+                    .collect();
+                (
+                    line,
+                    road_width(w),
+                    road_surface(w).unwrap_or(gt_mesh::Surface::Asphalt),
+                )
+            })
+            .collect();
+        let side = gt_mesh::side_roads::find(&p, &ways);
+        let idx = terrain::StationIndex::new(&p);
+        let sm = gt_mesh::side_roads::meshes(&p, &side, h_ref, |e, n| {
+            terrain::ground_height(&p, &idx, e, n, height(e, n))
+        });
+        say!(Geometry, "{} side roads at the junctions", sm.len());
+        meshes.extend(sm);
+        side
+    } else {
+        Vec::new()
+    };
 
     // Where cameras mustn't stand: building footprints, and trunks.
     let mut obstacles: Vec<Vec<(f64, f64)>> = Vec::new();
@@ -673,6 +711,13 @@ pub fn build(o: &Options, plan: Plan, progress: &mut dyn FnMut(Event)) -> Result
             })
             .collect();
         let (kept, on_road) = gt_mesh::buildings::keep_off_road(&p, footprints, reach, 1.0);
+        // And off the side roads.
+        let before = kept.len();
+        let kept: Vec<_> = kept
+            .into_iter()
+            .filter(|f| !gt_mesh::side_roads::crosses(&side, &f.ring))
+            .collect();
+        let on_road = on_road + (before - kept.len());
         building_count = kept.len();
         obstacles.extend(kept.iter().map(|f| f.ring.clone()));
         let idx = terrain::StationIndex::new(&p);
@@ -705,6 +750,7 @@ pub fn build(o: &Options, plan: Plan, progress: &mut dyn FnMut(Event)) -> Result
             |e, n| match wc.class(frame.to_latlon(e, n)) {
                 // Not inside a building: WorldCover's 10 m cells mix trees and roofs.
                 Ok(_) if obstacles.iter().any(|ring| inside(ring, e, n)) => false,
+                Ok(_) if gt_mesh::side_roads::on_any(&side, e, n, 1.5) => false,
                 Ok(c) => c == Some(TREE_COVER),
                 Err(err) => {
                     failure.get_or_insert(err);
@@ -742,7 +788,9 @@ pub fn build(o: &Options, plan: Plan, progress: &mut dyn FnMut(Event)) -> Result
         // Clear of every gate either layout has: 50 m in from each end and at each finish.
         let (len, run) = (p.length(), gt_track::layout::runoff(p.length()));
         let start = gt_track::layout::START_GATE_M;
-        let gates = [start, len - run, len - start, run];
+        // And clear of the junctions, so no rail runs across a side road.
+        let mut gates = vec![start, len - run, len - start, run];
+        gates.extend(gt_mesh::side_roads::junctions(&p, &side));
         let rails = gt_mesh::barriers::guardrails(&p, h_ref, height, &gates);
         props.extend(gt_mesh::barriers::guardrail_props(&p, h_ref, height, &gates));
         let reach = o.building_reach.min(o.reach - 10.0);

@@ -64,6 +64,11 @@ station, its surface. Everything else is built along this profile.
   edge is more than 2.5 m below the road (runs of at least 24 m, gaps under 16 m filled, clear of
   the gates); walls, retaining walls and road barriers from OSM, cut back from the road and its
   verges; dry-stone walls 1.2 m high.
+- **Side roads**: every OSM road with a node on the stage's centreline is followed away from it
+  (driveways and car parks left out), and its first 40 m built, from just inside the stage's edge:
+  level with the stage across the verge, then easing over 15 m onto the ground. Junctions within
+  30 m of either end are left out. Trees and buildings keep off side roads, and guardrails stop
+  short of their junctions.
 - **End walls**: invisible walls close the road at both ends.
 
 Besides meshes, the track carries **props**: guardrail and wall sections of about 4 m and every

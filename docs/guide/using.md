@@ -37,7 +37,7 @@ The app follows the system's language: Spanish for any Spanish locale, English o
    the next. Click one to see it on the map. "Export to text…" saves it as a text file.
 4. **Choose what the track has** in the legend on the map: one direction or both, whether the AI
    takes a racing line, buildings and how far out, trees and how far out, guardrails and walls,
-   the aerial photo (Spain), how far the ground reaches, and, when Assetto Corsa EVO is installed,
+   the roads at the junctions, the aerial photo (Spain), how far the ground reaches, and, when Assetto Corsa EVO is installed,
    an EVO package as well. Hairpins tighter than 15 m are pointed out.
 5. **Build it.** Each step shows as it runs, with its progress; "Cancel" stops it at the next step.
 6. **Install it.** The result screen shows the track's length, heights, layouts, grid and size,
@@ -85,6 +85,7 @@ groundtruth inspect tracks/gt_carretera_de_la_esperanza/gt_carretera_de_la_esper
 | `--trees`, `--tree-spacing`, `--tree-reach` | `auto`, 7, 120 | Trees where the land cover is forest |
 | `--buildings`, `--building-reach` | `auto`, 150 | Buildings from the Catastro (Spain) or OSM |
 | `--barriers` | `auto` | Guardrails where the ground drops, walls from OSM |
+| `--side-roads` | `auto` | The first 40 m of every road meeting the stage |
 | `--out`, `--cache`, `--ac-dir` | | Output folder, cache folder, AC's folder if not found |
 
 ## Installing and removing

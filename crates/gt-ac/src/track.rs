@@ -45,6 +45,15 @@ fn ac_name(m: &Mesh, counters: &mut HashMap<Kind, usize>) -> (String, String) {
             Surface::Gravel => (format!("1GRAVEL_{k:03}"), "gravel"),
             Surface::Dirt => (format!("1DIRT_{k:03}"), "dirt"),
         },
+        // Drivable with the road's grip, but off the track (SIDE is not valid track).
+        Kind::SideRoad => (
+            format!("1SIDE_{k:03}"),
+            match m.surface {
+                Surface::Asphalt => "road",
+                Surface::Gravel => "gravel",
+                Surface::Dirt => "dirt",
+            },
+        ),
         Kind::Verge => (format!("1GRASS_V{k:03}"), "grass"),
         Kind::Terrain => (format!("1GRASS_T{k:03}"), "terrain"),
         // No leading digit: visual only, cars pass through.

@@ -8,6 +8,9 @@ pub const MAX_VERTICES: usize = 65_535;
 pub enum Kind {
     /// The carriageway: drivable, sealed.
     Road,
+    /// The first metres of a road meeting the stage: drivable, not part of the track. Has a surface,
+    /// like `Road`.
+    SideRoad,
     /// Mown grass beside the road: drivable, off track.
     Verge,
     /// The wider ground: drivable, off track.

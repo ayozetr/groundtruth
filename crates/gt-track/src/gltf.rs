@@ -17,6 +17,7 @@ fn axes(p: [f32; 3]) -> [f32; 3] {
 fn kind_name(k: Kind) -> &'static str {
     match k {
         Kind::Road => "road",
+        Kind::SideRoad => "side_road",
         Kind::Verge => "verge",
         Kind::Terrain => "terrain",
         Kind::Wall => "wall",
@@ -62,7 +63,9 @@ const KINDS: [(Kind, Surface, u8, &str, [f32; 4]); 12] = [
 ];
 
 fn material_of(m: &Mesh) -> usize {
-    let surface = if m.kind == Kind::Road {
+    // Side roads look like the road of their surface.
+    let kind = if m.kind == Kind::SideRoad { Kind::Road } else { m.kind };
+    let surface = if kind == Kind::Road {
         m.surface
     } else {
         Surface::Asphalt
@@ -74,7 +77,7 @@ fn material_of(m: &Mesh) -> usize {
     };
     KINDS
         .iter()
-        .position(|(k, s, st, _, _)| *k == m.kind && *s == surface && *st == style)
+        .position(|(k, s, st, _, _)| *k == kind && *s == surface && *st == style)
         .expect("every kind has a material")
 }
 

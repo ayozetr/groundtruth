@@ -56,7 +56,8 @@ Nothing of the game's is copied: the package refers to its assets by path.
 ## Surfaces
 
 Defined in the main scene: `tarmac` (grip 0.98), `gravel` and `dirt` (sand-type, lower grip, more
-wear and bumps), `grass` (0.55) and `wall`. Visible-only meshes (roofs, props) have no collider.
+wear and bumps), `side` and `side_unsealed` for side roads (not valid track), `grass` (0.55) and
+`wall`. Visible-only meshes (roofs, props) have no collider.
 
 ## In the menus
 

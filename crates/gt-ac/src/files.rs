@@ -102,12 +102,30 @@ pub fn surfaces_ini() -> String {
         ("_EXT_PERLIN_OCTAVES", "3"),
         ("_EXT_PERLIN_PERSISTENCE", "0.5"),
     ];
+    // Side roads: as grippy as the road, but leaving the stage along one isn't driving the track.
+    let side = vec![
+        ("KEY", "SIDE"),
+        ("FRICTION", "0.96"),
+        ("DAMPING", "0"),
+        ("WAV", ""),
+        ("WAV_PITCH", "0"),
+        ("FF_EFFECT", "NULL"),
+        ("DIRT_ADDITIVE", "0"),
+        ("IS_VALID_TRACK", "0"),
+        ("BLACK_FLAG_TIME", "0"),
+        ("SIN_HEIGHT", "0"),
+        ("SIN_LENGTH", "0"),
+        ("IS_PITLANE", "0"),
+        ("VIBRATION_GAIN", "0"),
+        ("VIBRATION_LENGTH", "0"),
+    ];
     let own = |v: Vec<(&'static str, &str)>| v.into_iter().map(|(k, v)| (k, v.to_string())).collect();
     ini(&[
         ("SURFACE_0".into(), own(road)),
         ("SURFACE_1".into(), own(grass)),
         ("SURFACE_2".into(), own(gravel)),
         ("SURFACE_3".into(), own(dirt)),
+        ("SURFACE_4".into(), own(side)),
     ])
 }
 
