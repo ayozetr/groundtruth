@@ -32,10 +32,11 @@
 - **"… is in use: close Assetto Corsa EVO first."** EVO keeps its packages open while it runs.
 - **"Assetto Corsa EVO wasn't found."** EVO must be installed through Steam. The SDK (Steam →
   Library → Tools) is preferred for the schemas; without it the game's own program is used.
-- **The track isn't in the menus.** Check that the mods folder holds `<id>.kspkg`,
-  `<id>.groundtruth.json` and `groundtruth_tracks_registry.kspkg`. If another tool also lists its
-  tracks with a registry of its own, only one of the two registries is read. The game's log in
-  `Saved Games\ACE\Logs` (under Proton, inside the prefix) says what it loaded.
+- **The track isn't in the menus.** Check that the mods folder holds `<id>.kspkg` and
+  `<id>.groundtruth.json`. If Steam verified the game's files or the game updated since,
+  `content.kspkg` is back to the original: install again. Another tool that also edits the game's
+  track tables would undo ours, and ours theirs. The game's log in `Saved Games\ACE\Logs` (under
+  Proton, inside the prefix) says what it loaded.
 - **After a game update** a track may need building again if the game's formats changed.
 
 ## The app
