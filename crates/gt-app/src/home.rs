@@ -33,14 +33,28 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         .show(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.label(theme::heading(t("Tus tramos", "Your stages"), 28.0));
-                if !app.library.is_empty() {
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if ui
+                        .button(t("Pegar un código de tramo…", "Paste a stage code…"))
+                        .clicked()
+                    {
+                        app.import = Some((String::new(), None));
+                    }
+                    let now = ui.input(|i| i.time);
+                    if let Some(at) = app.copied_at.filter(|at| now - at < 4.0) {
+                        ui.label(theme::muted(t(
+                            "Código copiado: pégalo donde quieras",
+                            "Code copied: paste it wherever you like",
+                        )));
+                        ui.ctx()
+                            .request_repaint_after(std::time::Duration::from_secs_f64(4.0 - (now - at)));
+                    } else if !app.library.is_empty() {
                         ui.label(theme::muted(t(
                             "El último que tocaste, primero",
                             "The one you touched last comes first",
                         )));
-                    });
-                }
+                    }
+                });
             });
             ui.add_space(12.0);
             egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
@@ -62,6 +76,14 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                         if k < app.library.len() {
                             let response = sheet(ui, rect, &app.library[k]);
                             response.context_menu(|ui| {
+                                if ui
+                                    .button(t("Copiar código para compartir", "Copy a code to share"))
+                                    .clicked()
+                                {
+                                    ui.ctx().copy_text(crate::share::encode(&app.library[k]));
+                                    app.copied_at = Some(ui.input(|i| i.time));
+                                    ui.close();
+                                }
                                 if ui.button(t("Borrar este tramo…", "Delete this stage…")).clicked() {
                                     app.confirm_delete = Some(app.library[k].clone());
                                     ui.close();
@@ -79,6 +101,9 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
             });
         });
     confirm_delete(app, ui.ctx());
+    if let Some(stage) = import(app, ui.ctx()) {
+        open = Some(stage);
+    }
     if let Some(stage) = open {
         app.open(stage, ui.ctx());
     }
@@ -202,6 +227,52 @@ fn blank(ui: &mut egui::Ui, rect: Rect, first: bool) -> bool {
 }
 
 /// Asks before deleting: what goes, and what stays.
+/// The paste-a-code window; the stage when a code was opened.
+fn import(app: &mut App, ctx: &egui::Context) -> Option<Stage> {
+    let (mut text, mut error) = app.import.take()?;
+    let mut keep = true;
+    let mut opened = None;
+    egui::Modal::new(egui::Id::unique("import")).show(ctx, |ui| {
+        ui.set_max_width(460.0);
+        ui.label(theme::heading(t("Abrir un tramo compartido", "Open a shared stage"), 20.0));
+        ui.add_space(6.0);
+        ui.label(t(
+            "Pega el código que te pasaron (empieza por groundtruth:1:). Se abre como un tramo nuevo; nada se descarga hasta que lo construyas.",
+            "Paste the code you were sent (it starts with groundtruth:1:). It opens as a new stage; nothing is downloaded until you build it.",
+        ));
+        ui.add_space(8.0);
+        ui.add(
+            egui::TextEdit::multiline(&mut text)
+                .desired_rows(4)
+                .desired_width(f32::INFINITY)
+                .hint_text("groundtruth:1:…"),
+        )
+        .labelled_by(ui.label(t("Código", "Code")).id);
+        if let Some(e) = &error {
+            ui.colored_label(theme::ROAD, e);
+        }
+        ui.add_space(8.0);
+        ui.horizontal(|ui| {
+            if ui.button(t("Abrir", "Open")).clicked() {
+                match crate::share::decode(&text) {
+                    Ok(stage) => {
+                        opened = Some(stage);
+                        keep = false;
+                    }
+                    Err(e) => error = Some(crate::text::share_error(&e.to_string())),
+                }
+            }
+            if ui.button(t("Cancelar", "Cancel")).clicked() {
+                keep = false;
+            }
+        });
+    });
+    if keep {
+        app.import = Some((text, error));
+    }
+    opened
+}
+
 fn confirm_delete(app: &mut App, ctx: &egui::Context) {
     let Some(stage) = app.confirm_delete.clone() else {
         return;

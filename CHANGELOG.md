@@ -21,6 +21,7 @@ The work towards 0.1.
 - Road signs from OSM: stops and give-ways on the side roads, milestones beside the stage.
 - EVO: a minimap, a menu outline and a card picture for every layout.
 - Bend warnings before hairpins and very tight bends, each way the stage is driven.
+- Stage codes: copy a stage as one line of text and paste it into another copy of the app.
 - One direction or both; grid, timing gates, hot-lap start, end walls.
 - A minimum-curvature AI racing line with a speed profile; TV replay cameras.
 - Pace notes: every bend graded from the AI line, read from the start gate.

@@ -23,8 +23,16 @@ The app follows the system's language: Spanish for any Spanish locale, English o
 
 1. **Your stages.** The home screen shows each stage as a small map sheet: its route, length and
    height profile, and whether it has been built. Click a sheet to open it; right-click it to
-   delete it (after a confirmation). The blank sheet starts a new one. At the bottom are the
-   version, the source code, the author and Ko-fi.
+   copy a code to share it or to delete it (after a confirmation). The blank sheet starts a new
+   one. At the bottom are the version, the source code, the author and Ko-fi.
+
+   **Sharing a stage.** "Copy a code to share" puts one line of text on the clipboard,
+   `groundtruth:1:…`: the stage's name, place, points and options, a few hundred characters,
+   short enough for any chat. Whoever gets it presses "Paste a stage code…", pastes it (the whole
+   message is fine) and the stage opens as a new one of theirs; nothing is downloaded until they
+   build it. A code is checked before it opens: its points must be places on Earth, there must be
+   2 to 200 of them, names lose control characters and are cut to 120 characters, and distances
+   are held to what the editor allows.
 2. **Mark the route.** Search for a place or a road (press Enter), then click the map where the
    stage starts and where it ends. Every further click adds a via, placed where it best fits the
    route (or extends it past either end). Drag a point to move it; right-click it, or press its

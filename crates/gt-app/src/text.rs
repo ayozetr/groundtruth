@@ -90,6 +90,34 @@ pub fn to_next(n: &Note) -> String {
 
 /// Why a route couldn't be found, said so the user knows what to do. The planner explains in
 /// English; its usual reasons are matched here, anything else is shown as it came.
+/// Why a stage code couldn't be opened, in the user's language.
+pub fn share_error(e: &str) -> String {
+    share_error_in(lang(), e)
+}
+
+fn share_error_in(lang: Lang, e: &str) -> String {
+    if lang == Lang::En {
+        let mut c = e.chars();
+        return c
+            .next()
+            .map(|f| f.to_uppercase().chain(c).collect())
+            .unwrap_or_default();
+    }
+    if e.contains("no stage code") {
+        "Aquí no hay ningún código de tramo (empiezan por groundtruth:1:).".into()
+    } else if e.contains("damaged") {
+        "El código está dañado. ¿Se cortó al copiarlo?".into()
+    } else if e.contains("too long") {
+        "Esto es demasiado largo para ser un código de tramo.".into()
+    } else if e.contains("between 2 and") {
+        "Un tramo necesita al menos un punto de salida y uno de llegada.".into()
+    } else if e.contains("on Earth") {
+        "Un punto de este código no es un lugar de la Tierra.".into()
+    } else {
+        e.into()
+    }
+}
+
 pub fn plan_error(e: &str) -> String {
     plan_error_in(lang(), e)
 }
@@ -315,6 +343,21 @@ fn event_in(lang: Lang, e: &Event) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn share_errors_are_said_in_both_languages() {
+        for e in [
+            "there is no stage code here (they start with groundtruth:1:)",
+            "this code is damaged (was it cut short?)",
+            "this code is too long to be a stage",
+            "a stage needs between 2 and 200 points",
+            "a point of this code isn't a place on Earth",
+        ] {
+            let es = share_error_in(Lang::Es, e);
+            assert_ne!(es, e, "{e} has a Spanish text");
+            assert!(share_error_in(Lang::En, e).starts_with(|c: char| c.is_uppercase()));
+        }
+    }
 
     fn ev(stage: Stage, text: &str) -> Event {
         Event {

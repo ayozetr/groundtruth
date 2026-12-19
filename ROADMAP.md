@@ -20,7 +20,6 @@ Where Groundtruth is going. Nothing here has a date; the order is the likely one
 - Better ground outside Spain (aerial photos and finer elevation where open data allows).
 - Road markings and kerbs from OSM where mapped.
 - More shared models in EVO (rocks, fences) and the game's own road materials with lines.
-- Sharing stages: export and import of a stage's route and settings.
 
 ## Done
 

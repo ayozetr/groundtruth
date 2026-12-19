@@ -13,6 +13,7 @@ mod jobs;
 mod library;
 mod result;
 mod search;
+mod share;
 mod text;
 mod theme;
 #[cfg(test)]

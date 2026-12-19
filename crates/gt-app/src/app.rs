@@ -32,6 +32,8 @@ pub enum SideTab {
 /// What the app finds of the machine at start: the maps' tile downloads, Assetto Corsa, EVO.
 pub struct Env {
     pub tiles: bool,
+    /// Plan routes (over the network); off in tests.
+    pub plan: bool,
     pub ac: Option<PathBuf>,
     pub evo: Option<Arc<gt_evo::game::Game>>,
 }
@@ -40,6 +42,7 @@ impl Env {
     pub fn system() -> Self {
         Env {
             tiles: true,
+            plan: true,
             ac: gt_ac::install::find_ac(),
             evo: gt_evo::game::Game::find().map(Arc::new),
         }
@@ -88,6 +91,12 @@ pub struct App {
     pub prefs: Prefs,
     /// A stage the user asked to delete, waiting for them to confirm.
     pub confirm_delete: Option<Stage>,
+    /// Whether routes are planned (see `Env::plan`).
+    plans: bool,
+    /// The paste-a-code window, when open: what's typed, and why the last try failed.
+    pub import: Option<(String, Option<String>)>,
+    /// When a stage code was last copied (the app's clock), for the note saying so.
+    pub copied_at: Option<f64>,
     pub search: crate::search::Search,
     /// The points before each change, newest last, for undo.
     pub history: Vec<Vec<[f64; 2]>>,
@@ -142,8 +151,11 @@ impl App {
             ac,
             ac_typed: String::new(),
             evo: env.evo,
+            plans: env.plan,
             prefs,
             confirm_delete: None,
+            import: None,
+            copied_at: None,
             search: Default::default(),
             history: Vec::new(),
             smoke: std::env::var_os("GROUNDTRUTH_SMOKE").map(|_| 0),
@@ -222,6 +234,9 @@ impl App {
             self.planning = false;
             self.stage.summary = None;
             self.note = None;
+            return;
+        }
+        if !self.plans {
             return;
         }
         self.planning = true;

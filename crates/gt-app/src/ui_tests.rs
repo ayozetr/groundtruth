@@ -27,6 +27,7 @@ fn fresh_data() -> (MutexGuard<'static, ()>, PathBuf) {
 fn offline() -> Env {
     Env {
         tiles: false,
+        plan: false,
         ac: None,
         evo: None,
     }
@@ -317,6 +318,41 @@ fn no_screen_spills_or_overlaps_at_any_window_size() {
             }
         }
     }
+}
+
+#[test]
+fn a_stage_code_is_copied_and_opens_as_a_new_stage() {
+    let (_turn, _dir) = fresh_data();
+    let mut saved = saved_stage();
+    saved.waypoints.push([28.40831, -16.33567]);
+    library::save(&saved).unwrap();
+    let mut h = harness(offline());
+    h.run();
+    // Right-click the stage, copy its code.
+    click_at(&mut h, pos2(175.0, 150.0), PointerButton::Secondary);
+    h.get_by_label("Copy a code to share").click();
+    h.run();
+    assert!(app(&mut h).copied_at.is_some());
+    h.get_by_label("Code copied: paste it wherever you like");
+    let code = crate::share::encode(&saved);
+    // A wrong code says why and stays open.
+    h.get_by_label("Paste a stage code…").click();
+    h.run();
+    h.get_by_label("Code").type_text("not a code");
+    h.run();
+    h.get_by_label("Open").click();
+    h.run();
+    h.get_by_label("There is no stage code here (they start with groundtruth:1:)");
+    // The right one opens the editor on a new stage with its points.
+    app(&mut h).import = Some((format!("look: {code}"), None));
+    h.run();
+    h.get_by_label("Open").click();
+    h.run();
+    let a = app(&mut h);
+    assert_eq!(a.screen, Screen::Editor);
+    assert!(a.import.is_none());
+    assert_eq!(a.stage.waypoints, saved.waypoints);
+    assert_eq!(a.stage.id, "", "named when its route is found");
 }
 
 #[test]
