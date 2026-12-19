@@ -35,6 +35,8 @@ Everything a Groundtruth track carries today, wherever the data allows. How each
   of drivers coming up to the stage and facing them; milestones beside the stage with their
   kilometre on both faces. Drawn by our own code in AC; the game's own stop and give-way signs in
   EVO.
+- Direction signs before the junctions, for each way of driving: the side road's destination
+  from OSM, or the town or village it heads for, on an arrow pointing the way it leaves.
 - Bend warnings: a warning triangle 90 m before every hairpin and very tight bend, each way the
   stage is driven, from the road's own shape (no map data needed).
 - TV replay cameras every ~220 m: beside the road on the outside of the bends, 3.5 m up, aimed
@@ -51,4 +53,4 @@ Everything a Groundtruth track carries today, wherever the data allows. How each
   with the game's own guardrails, stone walls, start and finish arches and trees of the region (palms, pines, cypresses, broadleaves or spruces by place and height), and the game's
   own ground detail over the aerial photos.
 
-Not yet: direction signs. See the [roadmap](../../ROADMAP.md).
+What's next is in the [roadmap](../../ROADMAP.md).

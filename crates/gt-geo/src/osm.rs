@@ -371,6 +371,65 @@ pub fn parse_signs(json: &[u8]) -> Result<Vec<SignNode>> {
         .collect())
 }
 
+/// A named place a direction sign can point to: a city, a town, a village or a hamlet.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Place {
+    pub pos: LatLon,
+    pub name: String,
+    /// 4 a city, 3 a town, 2 a village, 1 a hamlet: how far its name carries on a sign.
+    pub rank: u8,
+}
+
+/// Places a sign can name: cities, towns, villages and hamlets in `bbox`.
+pub fn places_query(bbox: BBox) -> String {
+    format!(
+        "[out:json][timeout:60];node[\"place\"~\"^(city|town|village|hamlet)$\"][\"name\"]({:.6},{:.6},{:.6},{:.6});out body;",
+        bbox.south, bbox.west, bbox.north, bbox.east
+    )
+}
+
+/// Cities, towns, villages and hamlets in `bbox`.
+pub fn fetch_places(client: &Client, bbox: BBox) -> Result<Vec<Place>> {
+    let body = client.post_form("overpass", OVERPASS_URLS, &[("data", &places_query(bbox))], reject)?;
+    parse_places(&body)
+}
+
+pub fn parse_places(json: &[u8]) -> Result<Vec<Place>> {
+    #[derive(Deserialize)]
+    struct Answer {
+        elements: Vec<Node>,
+    }
+    #[derive(Deserialize)]
+    struct Node {
+        #[serde(default)]
+        lat: Option<f64>,
+        #[serde(default)]
+        lon: Option<f64>,
+        #[serde(default)]
+        tags: HashMap<String, String>,
+    }
+    let answer: Answer = serde_json::from_slice(json).context("parsing the Overpass answer")?;
+    Ok(answer
+        .elements
+        .into_iter()
+        .filter_map(|n| {
+            let rank = match n.tags.get("place")?.as_str() {
+                "city" => 4,
+                "town" => 3,
+                "village" => 2,
+                "hamlet" => 1,
+                _ => return None,
+            };
+            Some(Place {
+                pos: LatLon::new(n.lat?, n.lon?),
+                name: n.tags.get("name")?.trim().to_string(),
+                rank,
+            })
+        })
+        .filter(|p| !p.name.is_empty())
+        .collect())
+}
+
 /// Buildings within `margin_m` of the route (outer ways only; multipolygon relations are left out).
 pub fn fetch_buildings(client: &Client, route: &[LatLon], margin_m: f64) -> Result<Vec<Building>> {
     let body = client.post_form(
@@ -394,6 +453,21 @@ pub fn fetch_buildings(client: &Client, route: &[LatLon], margin_m: f64) -> Resu
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn places_keep_their_rank_and_need_a_name() {
+        let json = br#"{"elements":[
+            {"type":"node","lat":28.4,"lon":-16.4,"tags":{"place":"town","name":"Arafo"}},
+            {"type":"node","lat":28.3,"lon":-16.3,"tags":{"place":"hamlet","name":"Las Cuevecitas"}},
+            {"type":"node","lat":28.3,"lon":-16.3,"tags":{"place":"city","name":"Santa Cruz"}},
+            {"type":"node","lat":28.3,"lon":-16.3,"tags":{"place":"village"}}]}"#;
+        let p = parse_places(json).unwrap();
+        assert_eq!(p.len(), 3);
+        assert_eq!((p[0].name.as_str(), p[0].rank), ("Arafo", 3));
+        assert_eq!(p[1].rank, 1);
+        assert_eq!(p[2].rank, 4);
+    }
+
     use super::*;
 
     #[test]

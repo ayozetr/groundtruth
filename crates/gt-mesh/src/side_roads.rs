@@ -30,6 +30,8 @@ pub struct SideRoad {
     pub line: Vec<(f64, f64)>,
     pub width: f64,
     pub surface: Surface,
+    /// Which of the ways given to [`find`] it is part of.
+    pub source: usize,
 }
 
 /// The side roads leaving the stage at its junctions. `ways` are OSM's roads as lines (east,
@@ -44,7 +46,7 @@ pub fn find(p: &Profile, ways: &[RoadLine]) -> Vec<SideRoad> {
             .is_some_and(|(i, d)| d < p.width[i] / 2.0 + slack)
     };
     let mut out = Vec::new();
-    for (line, width, surface) in ways {
+    for (source, (line, width, surface)) in ways.iter().enumerate() {
         for (k, &q) in line.iter().enumerate() {
             let Some((i, d)) = idx.nearest(q.0, q.1, 2.0) else {
                 continue;
@@ -71,6 +73,7 @@ pub fn find(p: &Profile, ways: &[RoadLine]) -> Vec<SideRoad> {
                     line: stub,
                     width: *width,
                     surface: *surface,
+                    source,
                 });
             }
         }
@@ -295,6 +298,7 @@ mod tests {
             line: vec![(200.0, 0.0), (200.0, 100.0)],
             width: 5.0,
             surface: Surface::Asphalt,
+            source: 0,
         };
         let ground = |_: f64, _: f64| 95.0;
         let m = &meshes(&p, std::slice::from_ref(&road), 100.0, ground)[0];
@@ -325,6 +329,7 @@ mod tests {
             line: vec![(0.0, 0.0), (0.0, 30.0)],
             width: 4.0,
             surface: Surface::Asphalt,
+            source: 0,
         };
         let roads = std::slice::from_ref(&road);
         // The road runs through it, no corner on it.
@@ -340,6 +345,7 @@ mod tests {
             line: vec![(0.0, 0.0), (0.0, 30.0)],
             width: 4.0,
             surface: Surface::Asphalt,
+            source: 0,
         };
         assert!(on_any(std::slice::from_ref(&road), 1.0, 10.0, 1.5));
         assert!(!on_any(std::slice::from_ref(&road), 10.0, 10.0, 1.5));

@@ -16,7 +16,6 @@ Where Groundtruth is going. Nothing here has a date; the order is the likely one
   yet). Known so far: where stages load from, that a new level plus new menu rows is enough, and
   that the menu tables must be merged (see [the research notes](docs/research/ac-rally.md)). The
   hurdle: writing UE5's unversioned assets needs property mappings made from the user's own game.
-- **Direction signs**: place names at junctions, from OSM.
 
 ## Later
 

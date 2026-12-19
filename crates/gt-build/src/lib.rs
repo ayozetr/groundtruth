@@ -752,11 +752,19 @@ pub fn build(o: &Options, plan: Plan, progress: &mut dyn FnMut(Event)) -> Result
     meshes.extend(ground);
 
     // The roads meeting the stage, their first metres (not driveways or car parks).
-    let side = if o.side_roads {
-        let ways: Vec<gt_mesh::side_roads::RoadLine> = data
-            .ways
+    let (side, side_ways) = if o.side_roads {
+        // The ways offered, by their index in the map data (a side road's `source` indexes this).
+        let kept: Vec<usize> = (0..data.ways.len())
+            .filter(|&i| {
+                !matches!(
+                    data.ways[i].tag("service"),
+                    Some("driveway" | "parking_aisle" | "drive-through")
+                )
+            })
+            .collect();
+        let ways: Vec<gt_mesh::side_roads::RoadLine> = kept
             .iter()
-            .filter(|w| !matches!(w.tag("service"), Some("driveway" | "parking_aisle" | "drive-through")))
+            .map(|&i| &data.ways[i])
             .map(|w| {
                 let line = w
                     .nodes
@@ -778,9 +786,9 @@ pub fn build(o: &Options, plan: Plan, progress: &mut dyn FnMut(Event)) -> Result
         });
         say!(Geometry, "{} side roads at the junctions", sm.len());
         meshes.extend(sm);
-        side
+        (side, kept)
     } else {
-        Vec::new()
+        (Vec::new(), Vec::new())
     };
 
     // The road's painted lines, the edge line broken where a side road joins.
@@ -957,7 +965,48 @@ pub fn build(o: &Options, plan: Plan, progress: &mut dyn FnMut(Event)) -> Result
         signs = gt_mesh::signs::place(&p, &side, &nodes, h_ref, |e, n| {
             terrain::ground_height(&p, &idx, e, n, height(e, n))
         });
+
+        // Direction signs before the junctions of real roads (not tracks, lanes or streets),
+        // naming where they go: their mapped destination, else the place they head for.
+        let places = match osm::fetch_places(&client, osm::BBox::around(&r.points, 15_000.0)) {
+            Ok(found) => found,
+            Err(e) => {
+                say!(Barriers, "no place names for direction signs: {e:#}");
+                Vec::new()
+            }
+        };
+        let places: Vec<gt_mesh::signs::NamedPlace> = places
+            .into_iter()
+            .map(|pl| {
+                let (e, n) = frame.to_en(pl.pos);
+                (e, n, pl.name, pl.rank)
+            })
+            .collect();
+        let names: Vec<Option<String>> = side
+            .iter()
+            .map(|road| {
+                let way = &data.ways[side_ways[road.source]];
+                let signed = matches!(
+                    way.tag("highway"),
+                    Some("primary" | "secondary" | "tertiary" | "unclassified" | "trunk")
+                );
+                let tag = way.tag("destination");
+                signed
+                    .then(|| gt_mesh::signs::destination(road, tag, &places))
+                    .flatten()
+            })
+            .collect();
+        signs.extend(gt_mesh::signs::directions(&p, &side, &names, h_ref, |e, n| {
+            terrain::ground_height(&p, &idx, e, n, height(e, n))
+        }));
+
         let count = |k| signs.iter().filter(|s| s.kind == k).count();
+        say!(
+            Barriers,
+            "{} direction signs from {} places nearby",
+            count(gt_mesh::signs::SignKind::DirectionLeft) + count(gt_mesh::signs::SignKind::DirectionRight),
+            places.len()
+        );
         say!(
             Barriers,
             "{} signs: {} stops, {} give-ways, {} milestones (of {} mapped nearby)",
@@ -1078,7 +1127,7 @@ pub fn build(o: &Options, plan: Plan, progress: &mut dyn FnMut(Event)) -> Result
     }
     if !signs.is_empty() {
         track.meshes.extend(gt_mesh::signs::meshes(&signs, track.images.len()));
-        track.images.push(gt_mesh::signs::atlas());
+        track.images.push(gt_mesh::signs::atlas_for(&signs));
         track.props.extend(signs.iter().filter_map(|s| {
             use gt_mesh::props::PropKind;
             use gt_mesh::signs::SignKind;
@@ -1087,7 +1136,7 @@ pub fn build(o: &Options, plan: Plan, progress: &mut dyn FnMut(Event)) -> Result
                 SignKind::GiveWay => PropKind::GiveWay,
                 SignKind::BendLeft => PropKind::BendLeft,
                 SignKind::BendRight => PropKind::BendRight,
-                SignKind::Milestone => return None,
+                SignKind::Milestone | SignKind::DirectionLeft | SignKind::DirectionRight => return None,
             };
             Some(gt_mesh::props::Prop {
                 kind,

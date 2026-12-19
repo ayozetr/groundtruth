@@ -1,5 +1,6 @@
 //! Road signs from the map: stop and give-way signs on the side roads where OSM marks them, facing
-//! the drivers coming up to the stage, and milestones beside the stage with their kilometre.
+//! the drivers coming up to the stage, milestones beside the stage with their kilometre, and
+//! direction signs before the junctions naming where each side road goes.
 //!
 //! The signs' faces are their real shapes (an octagon, a triangle) cut in the geometry, so no alpha
 //! is needed; one image of our own drawing (`atlas`) holds both faces, the digits, the milestone's
@@ -21,6 +22,9 @@ pub enum SignKind {
     /// Warning of a dangerous bend ahead, to the left or the right.
     BendLeft,
     BendRight,
+    /// An arrow-shaped plate naming where a side road goes (`label`), pointing left or right.
+    DirectionLeft,
+    DirectionRight,
 }
 
 /// A sign placed: where its post stands (east, north, ground height with `h_ref` taken off), the
@@ -45,6 +49,18 @@ const POST_HALF_M: f64 = 0.03;
 const MILESTONE_W: f64 = 0.4;
 const MILESTONE_H: f64 = 0.7;
 const MILESTONE_T: f64 = 0.12;
+/// A direction sign stands this far before its junction.
+pub const DIRECTION_BEFORE_M: f64 = 25.0;
+/// Its plate: height, and the middle's height above the ground.
+const DIRECTION_H: f64 = 0.30;
+const DIRECTION_CENTRE_M: f64 = 2.1;
+/// The longest name a plate carries; longer ones are cut.
+const DIRECTION_CHARS: usize = 18;
+/// Places further than this, or than `HAMLET_M` for a hamlet, aren't signed.
+const PLACE_M: f64 = 15_000.0;
+const HAMLET_M: f64 = 4_000.0;
+/// A place is signed down a road heading within this of it.
+const PLACE_ANGLE_DEG: f64 = 40.0;
 
 /// Places the map's signs: `nodes` are (kind, east, north, label). Stops and give-ways go on the
 /// side road OSM puts them on, on the right of drivers coming up to the stage, facing them; those
@@ -74,7 +90,8 @@ pub fn place(
                     let off = r.width / 2.0 + SIGN_OUT_M;
                     ((q.0 + left.0 * off, q.1 + left.1 * off), dir)
                 }),
-            SignKind::BendLeft | SignKind::BendRight => None,
+            // From the road's shape and the side roads, not map nodes: `bends`, `directions`.
+            SignKind::BendLeft | SignKind::BendRight | SignKind::DirectionLeft | SignKind::DirectionRight => None,
             SignKind::Milestone => idx.nearest(*e, *n, 30.0).map(|(i, _)| {
                 let (le, ln) = p.left(i);
                 let lateral = (e - p.east[i]) * le + (n - p.north[i]) * ln;
@@ -147,6 +164,102 @@ pub fn bends(
     out
 }
 
+/// A place a direction sign can name: east, north, its name, and its rank (4 a city down to 1 a
+/// hamlet).
+pub type NamedPlace = (f64, f64, String, u8);
+
+/// What a side road's sign says: its OSM `destination` (the first one, if several), else the
+/// place it heads towards: of the places within `PLACE_ANGLE_DEG` of its heading, the nearest,
+/// weighting bigger places as nearer; none past `PLACE_M` (`HAMLET_M` for hamlets), nor within
+/// 300 m (the junction is in it).
+pub fn destination(road: &SideRoad, tag: Option<&str>, places: &[NamedPlace]) -> Option<String> {
+    if let Some(t) = tag.and_then(|t| t.split(';').map(str::trim).find(|t| !t.is_empty())) {
+        return Some(t.to_string());
+    }
+    let from = road.line[0];
+    let to = *road.line.last()?;
+    let len = (to.0 - from.0).hypot(to.1 - from.1);
+    if len < 1.0 {
+        return None;
+    }
+    let dir = ((to.0 - from.0) / len, (to.1 - from.1) / len);
+    let cos_max = PLACE_ANGLE_DEG.to_radians().cos();
+    places
+        .iter()
+        .filter_map(|(e, n, name, rank)| {
+            let (dx, dy) = (e - from.0, n - from.1);
+            let d = dx.hypot(dy);
+            let reach = if *rank <= 1 { HAMLET_M } else { PLACE_M };
+            if d < 300.0 || d > reach || (dx * dir.0 + dy * dir.1) / d < cos_max {
+                return None;
+            }
+            let weight = [1.0, 1.0, 1.5, 2.5, 4.0][(*rank as usize).min(4)];
+            Some((d / weight, name))
+        })
+        .min_by(|a, b| a.0.total_cmp(&b.0))
+        .map(|(_, name)| name.clone())
+}
+
+/// Direction signs: for every side road with a name (`names[k]` for `side[k]`), one for the
+/// drivers coming each way along the stage, `DIRECTION_BEFORE_M` before the junction on their
+/// right beyond the verge, facing them, its arrow pointing the way the side road leaves. None near
+/// the stage's ends, on a side road or doubled (the same name and arrow within 40 m).
+pub fn directions(
+    p: &Profile,
+    side: &[SideRoad],
+    names: &[Option<String>],
+    h_ref: f64,
+    ground: impl Fn(f64, f64) -> f64,
+) -> Vec<Sign> {
+    let idx = StationIndex::new(p);
+    let len = p.length();
+    let mut out: Vec<Sign> = Vec::new();
+    for (r, name) in side.iter().zip(names) {
+        let Some(name) = name else { continue };
+        let Some((j, _)) = idx.nearest(r.line[0].0, r.line[0].1, 5.0) else {
+            continue;
+        };
+        // Which side of the stage (driven forward) the road leaves on.
+        let out_pt = r.line.last().expect("not empty");
+        let (le, ln) = p.left(j);
+        let leaves_left = (out_pt.0 - p.east[j]) * le + (out_pt.1 - p.north[j]) * ln > 0.0;
+        for way in [1.0, -1.0] {
+            let s = p.s[j] - way * DIRECTION_BEFORE_M;
+            if s < 30.0 || s > len - 30.0 {
+                continue;
+            }
+            let i = p.index_at(s);
+            let (le, ln) = p.left(i);
+            // The drivers' right: the stage's right driven forward, its left driven back.
+            let right = (-le * way, -ln * way);
+            let off = p.width[i] / 2.0 + VERGE + 0.8;
+            let (x, y) = (p.east[i] + right.0 * off, p.north[i] + right.1 * off);
+            if crate::side_roads::on_any(side, x, y, 1.0) {
+                continue;
+            }
+            let t = p.tangent[i];
+            let kind = if leaves_left == (way > 0.0) {
+                SignKind::DirectionLeft
+            } else {
+                SignKind::DirectionRight
+            };
+            if out
+                .iter()
+                .any(|o| o.kind == kind && o.label == *name && (o.pos[0] - x).hypot(o.pos[1] - y) < 40.0)
+            {
+                continue;
+            }
+            out.push(Sign {
+                kind,
+                pos: [x, y, ground(x, y) - h_ref],
+                face: (-t.0 * way, -t.1 * way),
+                label: name.clone(),
+            });
+        }
+    }
+    out
+}
+
 /// The nearest point of `line` to (e, n), the line's direction there and the distance.
 /// A point on a line, the line's direction there and the distance to it.
 type OnLine = ((f64, f64), (f64, f64), f64);
@@ -172,11 +285,17 @@ fn nearest_on(line: &[(f64, f64)], e: f64, n: f64) -> Option<OnLine> {
 
 // The atlas: 1280 x 256. The stop face fills [0, 256), the give-way face [256, 512); in [512, 768):
 // the digits along the top (24 x 40 px each), then white, the post's grey and the milestone's red;
-// the bend warnings, left [768, 1024) and right [1024, 1280).
+// the bend warnings, left [768, 1024) and right [1024, 1280). Below, from y = 256, the direction
+// signs' plates, one row of `DIR_ROW_H` each (`direction_rows`).
 const ATLAS_W: u32 = 1280;
 const BEND_LEFT_X: f64 = 768.0;
 const BEND_RIGHT_X: f64 = 1024.0;
-const ATLAS_H: u32 = 256;
+const ATLAS_H: u32 = 256 + DIR_ROWS as u32 * DIR_ROW_H;
+const DIR_ROWS: usize = 16;
+const DIR_ROW_H: u32 = 48;
+/// Within a row: the margin either side of the name and the arrow's point, in pixels.
+const DIR_PAD: u32 = 12;
+const DIR_POINT: u32 = 24;
 const DIGIT_W: u32 = 24;
 const DIGIT_H: u32 = 40;
 const RED: [u8; 4] = [196, 18, 36, 255];
@@ -189,13 +308,36 @@ fn uv(x: f64, y: f64) -> [f32; 2] {
     [(x / ATLAS_W as f64) as f32, (y / ATLAS_H as f64) as f32]
 }
 
-/// A 5 x 7 pixel font for what the signs say.
+/// A 5 x 7 pixel font for what the signs say: capitals, digits and a little punctuation.
 fn glyph(c: char) -> [&'static str; 7] {
     match c {
+        'A' => [".###.", "#...#", "#...#", "#####", "#...#", "#...#", "#...#"],
+        'B' => ["####.", "#...#", "#...#", "####.", "#...#", "#...#", "####."],
+        'C' => [".###.", "#...#", "#....", "#....", "#....", "#...#", ".###."],
+        'D' => ["####.", "#...#", "#...#", "#...#", "#...#", "#...#", "####."],
+        'E' => ["#####", "#....", "#....", "####.", "#....", "#....", "#####"],
+        'F' => ["#####", "#....", "#....", "####.", "#....", "#....", "#...."],
+        'G' => [".###.", "#...#", "#....", "#.###", "#...#", "#...#", ".####"],
+        'H' => ["#...#", "#...#", "#...#", "#####", "#...#", "#...#", "#...#"],
+        'I' => [".###.", "..#..", "..#..", "..#..", "..#..", "..#..", ".###."],
+        'J' => ["..###", "...#.", "...#.", "...#.", "...#.", "#..#.", ".##.."],
+        'K' => ["#...#", "#..#.", "#.#..", "##...", "#.#..", "#..#.", "#...#"],
+        'L' => ["#....", "#....", "#....", "#....", "#....", "#....", "#####"],
+        'M' => ["#...#", "##.##", "#.#.#", "#.#.#", "#...#", "#...#", "#...#"],
+        'N' => ["#...#", "#...#", "##..#", "#.#.#", "#..##", "#...#", "#...#"],
+        'Ñ' => [".###.", ".....", "#...#", "##..#", "#.#.#", "#..##", "#...#"],
         'S' => [".####", "#....", "#....", ".###.", "....#", "....#", "####."],
         'T' => ["#####", "..#..", "..#..", "..#..", "..#..", "..#..", "..#.."],
         'O' | '0' => [".###.", "#...#", "#...#", "#...#", "#...#", "#...#", ".###."],
         'P' => ["####.", "#...#", "#...#", "####.", "#....", "#....", "#...."],
+        'Q' => [".###.", "#...#", "#...#", "#...#", "#.#.#", "#..#.", ".##.#"],
+        'R' => ["####.", "#...#", "#...#", "####.", "#.#..", "#..#.", "#...#"],
+        'U' => ["#...#", "#...#", "#...#", "#...#", "#...#", "#...#", ".###."],
+        'V' => ["#...#", "#...#", "#...#", "#...#", "#...#", ".#.#.", "..#.."],
+        'W' => ["#...#", "#...#", "#...#", "#.#.#", "#.#.#", "#.#.#", ".#.#."],
+        'X' => ["#...#", "#...#", ".#.#.", "..#..", ".#.#.", "#...#", "#...#"],
+        'Y' => ["#...#", "#...#", ".#.#.", "..#..", "..#..", "..#..", "..#.."],
+        'Z' => ["#####", "....#", "...#.", "..#..", ".#...", "#....", "#####"],
         '1' => ["..#..", ".##..", "..#..", "..#..", "..#..", "..#..", ".###."],
         '2' => [".###.", "#...#", "....#", "...#.", "..#..", ".#...", "#####"],
         '3' => ["####.", "....#", "....#", ".###.", "....#", "....#", "####."],
@@ -205,8 +347,54 @@ fn glyph(c: char) -> [&'static str; 7] {
         '7' => ["#####", "....#", "...#.", "..#..", ".#...", ".#...", ".#..."],
         '8' => [".###.", "#...#", "#...#", ".###.", "#...#", "#...#", ".###."],
         '9' => [".###.", "#...#", "#...#", ".####", "....#", "....#", ".###."],
+        '-' => [".....", ".....", ".....", "#####", ".....", ".....", "....."],
+        '.' => [".....", ".....", ".....", ".....", ".....", ".##..", ".##.."],
+        '\'' => ["..#..", "..#..", ".#...", ".....", ".....", ".....", "....."],
         _ => [".....", ".....", ".....", ".....", ".....", ".....", "....."],
     }
+}
+
+/// A name as the plate shows it: capitals without accents (Ñ kept), cut to `DIRECTION_CHARS`.
+pub fn plate_text(name: &str) -> String {
+    name.chars()
+        .flat_map(char::to_uppercase)
+        .map(|c| match c {
+            'Á' | 'À' | 'Â' | 'Ä' | 'Ã' => 'A',
+            'É' | 'È' | 'Ê' | 'Ë' => 'E',
+            'Í' | 'Ì' | 'Î' | 'Ï' => 'I',
+            'Ó' | 'Ò' | 'Ô' | 'Ö' | 'Õ' => 'O',
+            'Ú' | 'Ù' | 'Û' | 'Ü' => 'U',
+            'Ç' => 'C',
+            c => c,
+        })
+        .take(DIRECTION_CHARS)
+        .collect::<String>()
+        .trim()
+        .to_string()
+}
+
+/// The direction plates the atlas draws, one row each: their text and whether the arrow points
+/// left, in the order they first appear, at most `DIR_ROWS`.
+pub fn direction_rows(signs: &[Sign]) -> Vec<(String, bool)> {
+    let mut rows: Vec<(String, bool)> = Vec::new();
+    for s in signs {
+        let left = match s.kind {
+            SignKind::DirectionLeft => true,
+            SignKind::DirectionRight => false,
+            _ => continue,
+        };
+        let row = (plate_text(&s.label), left);
+        if !rows.contains(&row) && rows.len() < DIR_ROWS {
+            rows.push(row);
+        }
+    }
+    rows
+}
+
+/// A plate's width in atlas pixels for `text`: margins, the arrow's point and 6 px a letter (at
+/// 4 px a dot).
+fn plate_px(text: &str) -> u32 {
+    2 * DIR_PAD + DIR_POINT + (text.chars().count() as u32 * 6).saturating_sub(1) * 4
 }
 
 fn text(img: &mut Image, s: &str, x0: u32, y0: u32, dot: u32, colour: [u8; 4]) {
@@ -294,7 +482,17 @@ const BEND_ARROW: [(f64, f64); 6] = [
 ];
 const BEND_HEAD: [(f64, f64); 3] = [(142.0, 119.0), (160.0, 130.0), (144.0, 145.0)];
 
+/// The atlas with no direction plates.
 pub fn atlas() -> Image {
+    atlas_with(&[])
+}
+
+/// The atlas for these signs, their direction plates included.
+pub fn atlas_for(signs: &[Sign]) -> Image {
+    atlas_with(&direction_rows(signs))
+}
+
+fn atlas_with(rows: &[(String, bool)]) -> Image {
     let mut img = Image::new(ATLAS_W, ATLAS_H);
     let c = 128.0;
     let (outer, inner) = (octagon(127.0), octagon(115.0));
@@ -307,7 +505,9 @@ pub fn atlas() -> Image {
     for y in 0..ATLAS_H {
         for x in 0..ATLAS_W {
             let (fx, fy) = (x as f64 + 0.5, y as f64 + 0.5);
-            let colour = if x < 256 {
+            let colour = if y >= 256 {
+                GREY
+            } else if x < 256 {
                 // Stop: a white rim round a red octagon.
                 let (dx, dy) = (fx - c, fy - c);
                 if inside(&inner, dx, dy) {
@@ -355,6 +555,19 @@ pub fn atlas() -> Image {
         stroke(&mut img, &BEND_ARROW.iter().map(at).collect::<Vec<_>>(), 10.0, BLACK);
         stroke(&mut img, &BEND_HEAD.iter().map(at).collect::<Vec<_>>(), 10.0, BLACK);
     }
+    // The direction plates: white, a black rim, the name in black clear of the arrow's point.
+    for (k, (name, left)) in rows.iter().enumerate() {
+        let y0 = 256 + k as u32 * DIR_ROW_H;
+        let w = plate_px(name).min(ATLAS_W);
+        for y in y0..y0 + DIR_ROW_H {
+            for x in 0..w {
+                let rim = y < y0 + 3 || y >= y0 + DIR_ROW_H - 3 || x < 3 || x >= w - 3;
+                img.put(x, y, if rim { BLACK } else { WHITE });
+            }
+        }
+        let x0 = DIR_PAD + if *left { DIR_POINT } else { 0 };
+        text(&mut img, name, x0, y0 + (DIR_ROW_H - 7 * 4) / 2, 4, BLACK);
+    }
     // STOP across the octagon's middle: 4 letters of 5 dots and a gap, 8 px a dot.
     text(&mut img, "STOP", 128 - (4 * 6 - 1) * 8 / 2, 128 - 7 * 8 / 2, 8, WHITE);
     // The digits, each centred in its cell.
@@ -372,22 +585,32 @@ pub fn atlas() -> Image {
     img
 }
 
-/// `sign_###` meshes (kind `Sign`, with the atlas as image `image`): style 0 the stops and
-/// give-ways, style 1 the milestones.
+/// `sign_###` meshes (kind `Sign`, with the atlas from [`atlas_for`] as image `image`): style 0 the
+/// stops, give-ways and bend warnings, style 1 the milestones, style 2 the direction signs.
 pub fn meshes(signs: &[Sign], image: usize) -> Vec<Mesh> {
     let mut regulatory = Mesh::new("sign_000", Kind::Sign);
     let mut miles = Mesh::new("sign_001", Kind::Sign);
     miles.style = 1;
+    let mut directions = Mesh::new("sign_002", Kind::Sign);
+    directions.style = 2;
+    let rows = direction_rows(signs);
     for s in signs {
         match s.kind {
             SignKind::Stop | SignKind::GiveWay | SignKind::BendLeft | SignKind::BendRight => {
                 plate_sign(&mut regulatory, s)
             }
             SignKind::Milestone => milestone(&mut miles, s),
+            SignKind::DirectionLeft | SignKind::DirectionRight => {
+                let left = s.kind == SignKind::DirectionLeft;
+                let text = plate_text(&s.label);
+                if let Some(row) = rows.iter().position(|r| r.0 == text && r.1 == left) {
+                    direction_sign(&mut directions, s, row, &text);
+                }
+            }
         }
     }
     let mut out = Vec::new();
-    for mut m in [regulatory, miles] {
+    for mut m in [regulatory, miles, directions] {
         if !m.triangles.is_empty() {
             m.image = Some(image);
             m.cast_shadows = true;
@@ -488,6 +711,43 @@ fn plate_sign(m: &mut Mesh, s: &Sign) {
     polygon(m, back, across, &corners, |_, _| (576.0, 160.0), behind);
 }
 
+/// An arrow-shaped plate on a post, its face drawn from atlas row `row`.
+fn direction_sign(m: &mut Mesh, s: &Sign, row: usize, text: &str) {
+    post(m, s.pos, DIRECTION_CENTRE_M + DIRECTION_H / 2.0);
+    let left = s.kind == SignKind::DirectionLeft;
+    // Metres a pixel: the row's height is the plate's.
+    let mpp = DIRECTION_H / DIR_ROW_H as f64;
+    let w = plate_px(text) as f64 * mpp;
+    let (hh, point) = (DIRECTION_H / 2.0, DIR_POINT as f64 * mpp);
+    // Across the face, to the right of someone looking at it; the plate's middle on the post.
+    let across = (-s.face.1, s.face.0);
+    let (a0, a1) = (-w / 2.0, w / 2.0);
+    let corners: Vec<(f64, f64)> = if left {
+        vec![(a0, 0.0), (a0 + point, -hh), (a1, -hh), (a1, hh), (a0 + point, hh)]
+    } else {
+        vec![(a0, -hh), (a1 - point, -hh), (a1, 0.0), (a1 - point, hh), (a0, hh)]
+    };
+    let y0 = 256.0 + row as f64 * DIR_ROW_H as f64;
+    let face_px = |a: f64, u: f64| ((a - a0) / mpp, y0 + (hh - u) / mpp);
+    let at = |d: f64| {
+        [
+            s.pos[0] + s.face.0 * d,
+            s.pos[1] + s.face.1 * d,
+            s.pos[2] + DIRECTION_CENTRE_M,
+        ]
+    };
+    let normal = [s.face.0 as f32, s.face.1 as f32, 0.0];
+    polygon(m, at(0.05), across, &corners, face_px, normal);
+    polygon(
+        m,
+        at(0.04),
+        across,
+        &corners,
+        |_, _| (576.0, 160.0),
+        [-normal[0], -normal[1], 0.0],
+    );
+}
+
 fn milestone(m: &mut Mesh, s: &Sign) {
     // A block standing with its faces along the road, white with a red cap, the kilometre on both
     // faces.
@@ -565,8 +825,64 @@ mod tests {
             line: vec![(200.0, 0.0), (200.0, 60.0)],
             width: 5.0,
             surface: Surface::Asphalt,
+            source: 0,
         }];
         (p, side)
+    }
+
+    #[test]
+    fn a_side_road_is_signed_with_its_tag_else_the_place_it_heads_for() {
+        let (_, side) = setup();
+        let places: Vec<NamedPlace> = vec![
+            (200.0, 3000.0, "Arafo".into(), 3),
+            (200.0, 1500.0, "Las Cuevecitas".into(), 1),
+            (3000.0, 0.0, "Off to the side".into(), 4),
+            (200.0, 100.0, "Where the junction is".into(), 2),
+        ];
+        let d = |tag| destination(&side[0], tag, &places);
+        assert_eq!(d(Some("Güímar;Arafo")).as_deref(), Some("Güímar"));
+        // The hamlet is nearer but the town carries further: 3000 / 2.5 < 1500.
+        assert_eq!(d(None).as_deref(), Some("Arafo"));
+        assert_eq!(destination(&side[0], None, &places[2..]), None);
+    }
+
+    #[test]
+    fn direction_signs_stand_before_the_junction_each_way_pointing_where_the_road_leaves() {
+        let (p, side) = setup();
+        let signs = directions(&p, &side, &[Some("Arafo".into())], 100.0, |_, _| 100.0);
+        assert_eq!(signs.len(), 2);
+        // Driving east (forward), the road (north) leaves on the left; the sign stands on the
+        // drivers' right (south), 25 m before, facing west at them.
+        let fwd = signs.iter().find(|s| s.face.0 < 0.0).unwrap();
+        assert_eq!(fwd.kind, SignKind::DirectionLeft);
+        assert!((fwd.pos[0] - (200.0 - DIRECTION_BEFORE_M)).abs() < 1.1 && fwd.pos[1] < -3.0);
+        // Driving west, it leaves on the right; that sign stands north, past the junction.
+        let back = signs.iter().find(|s| s.face.0 > 0.0).unwrap();
+        assert_eq!(back.kind, SignKind::DirectionRight);
+        assert!(back.pos[0] > 220.0 && back.pos[1] > 3.0);
+        assert!(directions(&p, &side, &[None], 100.0, |_, _| 100.0).is_empty());
+    }
+
+    #[test]
+    fn a_plate_says_the_name_in_capitals_and_has_a_row_of_its_own() {
+        assert_eq!(plate_text("Güímar"), "GUIMAR");
+        assert_eq!(plate_text("La Esperanza de Abajo Arriba"), "LA ESPERANZA DE AB");
+        let (p, side) = setup();
+        let signs = directions(&p, &side, &[Some("Arafo".into())], 100.0, |_, _| 100.0);
+        assert_eq!(
+            direction_rows(&signs),
+            vec![("ARAFO".to_string(), true), ("ARAFO".to_string(), false)]
+        );
+        let img = atlas_for(&signs);
+        let px = |x: u32, y: u32| img.rgba[((y * img.width + x) * 4) as usize];
+        // Row 0, left arrow: white, the A's left stroke in black past the point and margin.
+        let y = 256 + (DIR_ROW_H - 28) / 2 + 12;
+        assert!(px(DIR_PAD + DIR_POINT + 1, y) < 60, "A's stroke");
+        assert!(px(DIR_PAD + DIR_POINT - 4, y) > 200, "white before it");
+        let m = meshes(&signs, 0);
+        let dir = m.iter().find(|m| m.style == 2).expect("a direction sign mesh");
+        // Every face vertex's UV lands in the plates' rows or on the post's grey.
+        assert!(dir.uvs.iter().all(|uv| uv[1] * ATLAS_H as f32 >= 159.0));
     }
 
     #[test]

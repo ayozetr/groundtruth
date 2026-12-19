@@ -24,6 +24,8 @@ The work towards 0.1.
   beside a coast road, the mountains behind).
 - No photo on banks too steep for one: bare ground instead of streaks.
 - Road signs from OSM: stops and give-ways on the side roads, milestones beside the stage.
+- Direction signs before the junctions, naming where each side road goes: its OSM destination, or
+  the town or village it heads for.
 - EVO: a minimap, a menu outline and a card picture for every layout.
 - Bend warnings before hairpins and very tight bends, each way the stage is driven.
 - Stage codes: copy a stage as one line of text and paste it into another copy of the app.

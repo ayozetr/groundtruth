@@ -6,7 +6,7 @@ Groundtruth uses open data only. The full notices are in
 
 | Data | Source | Where | Licence |
 |---|---|---|---|
-| Roads, their widths, surfaces and names; walls and barriers; buildings outside Spain | OpenStreetMap via Overpass | everywhere | ODbL 1.0 |
+| Roads, their widths, surfaces, names and line markings; walls and barriers; signs and place names; buildings outside Spain | OpenStreetMap via Overpass | everywhere | ODbL 1.0 |
 | Terrain, 5 m | IGN MDT05 (WCS) | Spain, incl. Balearics and Canaries | CC BY 4.0 |
 | Terrain, about 5 m | IGN RGE ALTI (Géoplateforme WMS-R, float32) | mainland France and Corsica | Licence Ouverte 2.0 |
 | Surface model, ~30 m | Copernicus DEM GLO-30 (COG on AWS) | everywhere | Copernicus licence, with attribution |

@@ -81,6 +81,14 @@ station, its surface. Everything else is built along this profile.
   A milestone stands beyond the verge on the side it is mapped, facing along the stage, with its
   whole kilometre on both faces. The faces are their real shapes in the geometry, coloured from an
   atlas our code draws (letters and digits from a small pixel font).
+- **Direction signs**: every side road that is a real road (primary to unclassified, not tracks,
+  streets or lanes) is named by its OSM `destination` (the first, if several), else by the place
+  it heads for: of OSM's cities, towns, villages and hamlets within 40° of its heading, between
+  300 m and 15 km away (4 km for a hamlet), the nearest, a town counting 2.5 times nearer than its
+  distance and a city 4 times. For each way of driving the stage, an arrow-shaped white plate with
+  the name in capitals stands 25 m before the junction on the drivers' right beyond the verge,
+  facing them, pointing the way the road leaves. The atlas holds up to 16 plates. Without place
+  names (Overpass down), only tagged destinations are signed.
 - **Bend warnings**: for each way of driving it, every bend of grade 1 or 2 in the pace notes
   (radius under 25 m) gets a warning triangle with its bend's arrow, 90 m before it on the
   drivers' right beyond the verge, facing them. Only within the timed stage, clear of side roads,
