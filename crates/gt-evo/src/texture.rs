@@ -52,6 +52,8 @@ pub fn bc1(img: &Image) -> (Value, Vec<u8>) {
     let meta = json!({
         "width": img.width, "height": img.height, "mipLevels": levels.len(), "depthOrArraySize": 1,
         "format": "PixelFormat_BC1UNormSrgb", "isTiled": true,
+        // As the game's own track textures that matter up close: streamed in at full detail.
+        "priority": "Priority_High",
         "tilingInfo": {
             "tileWidthInTexels": TILE_W_BLOCKS * 4, "tileHeightInTexels": TILE_H_BLOCKS * 4, "tileDepthInTexels": 1,
             "tileOffsetForSubresource": offsets, "tileCountForSubresource": counts, "rowPitchForTile": pitches,

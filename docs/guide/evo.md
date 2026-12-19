@@ -58,6 +58,12 @@ Under `content\tracks\<id>\`:
   square, north up; `k_multiplier` is the long side of the road's box in metres and the offsets
   centre the short side. Checked by laying Oulton Park Fosters' centreline over the game's own
   minimap.
+- **Buildings**: facades in three plain colours and grey roofs, each a small texture of our own
+  on the same material as the photos.
+- **Cameras in the menus**: every event adds the game's own camera sequence around the car (as
+  its base layouts do); without one the camera sat at the world's origin, under the ground.
+- **Textures** are marked high priority, as the game's own close-up track textures, so they stream
+  in at full detail.
 - **Signs**: stops, give-ways and bend warnings are the game's own signs (its German bend
   warnings, 103-10 and 103-20), turned to face the way ours do;
   milestones are our meshes with the sign atlas as a texture.

@@ -212,6 +212,18 @@ fn instances(props: &[gt_mesh::props::Prop]) -> std::collections::BTreeMap<(&'st
     sets
 }
 
+/// Building colours, as the other exporters draw them: three facades and the roofs.
+const COLOURS: [(&str, [u8; 3]); 4] = [
+    ("facade_0", [219, 212, 196]),
+    ("facade_1", [214, 196, 161]),
+    ("facade_2", [199, 161, 110]),
+    ("roof", [128, 122, 115]),
+];
+
+fn colour_material(root: &str, name: &str) -> String {
+    format!("{root}\\materials\\{name}.material")
+}
+
 fn ortho_material(root: &str, i: usize) -> String {
     format!("{root}\\materials\\ortho_{i:03}.material")
 }
@@ -519,6 +531,24 @@ impl Package {
             ));
         }
 
+        // Plain colours for buildings: a small texture each, on the same material as the photos.
+        for (name, rgb) in COLOURS {
+            let tex = format!("{root}\\textures\\{name}.texture");
+            let mut img = gt_mesh::image::Image::new(16, 16);
+            for y in 0..16 {
+                for x in 0..16 {
+                    img.put(x, y, [rgb[0], rgb[1], rgb[2], 255]);
+                }
+            }
+            let (meta, mips) = crate::texture::bc1(&img);
+            files.push((tex.clone(), enc("TextureMetadata", meta)?));
+            files.push((format!("{tex}mips"), mips));
+            files.push((
+                colour_material(&root, name),
+                enc("MaterialData", ortho_material_data(&tex))?,
+            ));
+        }
+
         // Meshes and their actors.
         let mut actors = Vec::new();
         let (mut lo, mut hi) = ([f32::MAX; 3], [f32::MIN; 3]);
@@ -531,6 +561,9 @@ impl Package {
             }
             let material = match (m.kind, m.image) {
                 (_, Some(i)) => ortho_material(&root, i),
+                // Facades in their colours, roofs in theirs (the game's sand made them all alike).
+                (Kind::Building, None) => colour_material(&root, &format!("facade_{}", m.style.min(2))),
+                (Kind::Roof, None) => colour_material(&root, "roof"),
                 _ => format!("{root}\\materials\\{}.material", base.0),
             };
             let (data, mlo, mhi) = mesh_data(m, &material, visible);
@@ -867,6 +900,10 @@ impl Package {
     }
 }
 
+/// The game's camera sequence that circles the car wherever it is.
+const CAR_CAMERAS: &str =
+    "content\\tracks\\common_assets\\containers\\common_camera_sequences\\common_car_cam_sequence_left.scene";
+
 /// The rows that list `r` in the game's three track tables.
 pub fn registry_rows(r: &Registration) -> (Value, Vec<Value>, Vec<Value>) {
     let root = root(&r.id);
@@ -914,7 +951,10 @@ pub fn registry_rows(r: &Registration) -> (Value, Vec<Value>, Vec<Value>) {
                 1,
             ),
         ];
-        for (j, (event, flags, paths, drivers)) in events.into_iter().enumerate() {
+        for (j, (event, flags, mut paths, drivers)) in events.into_iter().enumerate() {
+            // The menus' camera: the game's own sequence around the car, as its base layouts use.
+            // Without one it sits at the world's origin, under our ground.
+            paths.push(CAR_CAMERAS.to_string());
             let mut row = json!({
                 "track_name": r.name, "layout_name": l.name, "event_name": format!("{} {event}", l.name),
                 "track_length": l.length_m, "max_drivers": drivers.max(1), "container_paths_to_add": paths,
@@ -1014,6 +1054,13 @@ mod tests {
             .find(|c| c["track_containers_content"]["is_instant_race"] == true)
             .expect("a race event");
         assert_eq!(race["track_containers_content"]["max_drivers"], 5);
+        assert!(containers.iter().all(|c| {
+            c["track_containers_content"]["container_paths_to_add"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|p| p == CAR_CAMERAS)
+        }));
         assert_eq!(layouts.len(), 1);
         let ids: std::collections::HashSet<_> = containers
             .iter()
