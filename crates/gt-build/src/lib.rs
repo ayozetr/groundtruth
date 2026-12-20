@@ -785,13 +785,16 @@ pub fn build(o: &Options, plan: Plan, progress: &mut dyn FnMut(Event)) -> Result
     } else {
         Vec::new()
     };
-    // Banks too steep for a photo taken from above get the ground's own look instead.
+    // Banks too steep for a photo taken from above get the ground's own look instead: the road's
+    // own banks past 35 degrees, natural slopes only past 60.
     if !images.is_empty() {
+        let idx = terrain::StationIndex::new(&p);
+        let max = |e: f64, n: f64| terrain::photo_max_slope(&p, &idx, e, n);
         let steep: Vec<Mesh> = ground
             .iter_mut()
             .filter_map(|m| {
                 let img = &images[m.image?];
-                let mut s = terrain::split_steep(m, terrain::PHOTO_MAX_SLOPE_DEG)?;
+                let mut s = terrain::split_steep(m, max)?;
                 // The photo's colours there, stretched or not, are still the bank's.
                 s.tint = Some(mean_colour(img, &s.uvs));
                 Some(s)

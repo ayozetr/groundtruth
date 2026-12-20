@@ -297,21 +297,38 @@ pub fn far_terrain(p: &Profile, reach: f64, far: f64, h_ref: f64, dem: impl Fn(f
     meshes
 }
 
-/// Ground steeper than this gets no photo: seen from above, a few pixels would be stretched over
-/// a whole bank (streaks down cuttings and embankments).
+/// The banks the road makes (cuttings and embankments, within its held band and ramp) get no photo
+/// when steeper than this: the photo there shows the slope before the road cut it, a few pixels
+/// stretched down the whole bank.
 pub const PHOTO_MAX_SLOPE_DEG: f64 = 35.0;
+/// Natural slopes keep their photo up to this: stretched less than two to one, it still reads as
+/// the hillside it is (a mountain's flanks are often 35 to 50 degrees).
+pub const PHOTO_MAX_NATURAL_SLOPE_DEG: f64 = 60.0;
 
-/// Splits off a photo-draped terrain tile's faces steeper than `max_deg` into a mesh of their own,
-/// named `<name>_steep`, with no image (the kind's own world-projected look). The tile keeps the
-/// rest. Vertices are copied as they are, so the two still meet exactly.
-pub fn split_steep(m: &mut Mesh, max_deg: f64) -> Option<Mesh> {
+/// The steepest a face at (e, n) may be and keep its photo: `PHOTO_MAX_SLOPE_DEG` where the road
+/// shaped the ground, `PHOTO_MAX_NATURAL_SLOPE_DEG` beyond.
+pub fn photo_max_slope(p: &Profile, idx: &StationIndex, e: f64, n: f64) -> f64 {
+    let max_half = p.width.iter().cloned().fold(0.0, f64::max) / 2.0;
+    match idx.nearest(e, n, max_half + FLAT_OUT + RAMP) {
+        Some((i, d)) if d <= p.width[i] / 2.0 + FLAT_OUT + RAMP => PHOTO_MAX_SLOPE_DEG,
+        _ => PHOTO_MAX_NATURAL_SLOPE_DEG,
+    }
+}
+
+/// Splits off a photo-draped terrain tile's faces steeper than `max_deg(e, n)` (at the face's
+/// middle) into a mesh of their own, named `<name>_steep`, with no image (the kind's own
+/// world-projected look). The tile keeps the rest. Vertices are copied as they are, so the two
+/// still meet exactly.
+pub fn split_steep(m: &mut Mesh, max_deg: impl Fn(f64, f64) -> f64) -> Option<Mesh> {
     // The far ground is coarse and seen from afar: left whole.
     if m.style == 2 {
         return None;
     }
-    let min_up = max_deg.to_radians().cos();
     let steep = |t: &[u32; 3]| {
         let [a, b, c] = t.map(|i| m.positions[i as usize].map(f64::from));
+        let min_up = max_deg((a[0] + b[0] + c[0]) / 3.0, (a[1] + b[1] + c[1]) / 3.0)
+            .to_radians()
+            .cos();
         let e1 = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
         let e2 = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
         let n = [
@@ -386,7 +403,7 @@ mod tests {
         assert!(max_r > 900.0, "{max_r}");
         // Not split into banks.
         let mut m = far[0].clone();
-        assert!(split_steep(&mut m, PHOTO_MAX_SLOPE_DEG).is_none());
+        assert!(split_steep(&mut m, |_, _| PHOTO_MAX_SLOPE_DEG).is_none());
     }
 
     #[test]
@@ -408,7 +425,7 @@ mod tests {
         m.push_quad(v[3], v[2], v[4], v[5]);
         m.compute_normals();
         m.image = Some(4);
-        let steep = split_steep(&mut m, PHOTO_MAX_SLOPE_DEG).expect("a bank");
+        let steep = split_steep(&mut m, |_, _| PHOTO_MAX_SLOPE_DEG).expect("a bank");
         assert_eq!((m.triangles.len(), steep.triangles.len()), (2, 2));
         assert_eq!(
             (steep.image, steep.kind, steep.name.as_str()),
@@ -423,12 +440,39 @@ mod tests {
             .map(|p| flat.push_vertex(*p, [0.0, 0.0]))
             .collect();
         flat.triangles.push([f[0], f[1], f[2]]);
-        assert!(split_steep(&mut flat, PHOTO_MAX_SLOPE_DEG).is_none());
+        assert!(split_steep(&mut flat, |_, _| PHOTO_MAX_SLOPE_DEG).is_none());
     }
 
     fn straight(len: usize) -> Profile {
         let pts = vec![(0.0, 0.0), (len as f64, 0.0)];
         Profile::build(&pts, &[6.0], |_, _| 50.0)
+    }
+
+    #[test]
+    fn only_the_roads_own_banks_lose_their_photo_at_35_degrees() {
+        let p = straight(300);
+        let idx = StationIndex::new(&p);
+        assert_eq!(
+            photo_max_slope(&p, &idx, 150.0, 3.0 + FLAT_OUT + 10.0),
+            PHOTO_MAX_SLOPE_DEG
+        );
+        assert_eq!(
+            photo_max_slope(&p, &idx, 150.0, 3.0 + FLAT_OUT + RAMP + 5.0),
+            PHOTO_MAX_NATURAL_SLOPE_DEG
+        );
+        // A 45 degree hillside far out keeps its photo; the same slope by the road doesn't.
+        let mut m = Mesh::new("terrain_000", Kind::Terrain);
+        for (y0, k) in [(100.0f32, 0u32), (5.0, 3)] {
+            m.push_vertex([0.0, y0, 0.0], [0.0; 2]);
+            m.push_vertex([4.0, y0, 0.0], [0.0; 2]);
+            m.push_vertex([4.0, y0 + 4.0, 4.0], [0.0; 2]);
+            m.triangles.push([k, k + 1, k + 2]);
+        }
+        m.compute_normals();
+        m.image = Some(0);
+        let steep = split_steep(&mut m, |e, n| photo_max_slope(&p, &idx, e, n)).expect("the road's bank");
+        assert_eq!((m.triangles.len(), steep.triangles.len()), (1, 1));
+        assert!(steep.positions.iter().all(|q| q[1] < 20.0));
     }
 
     #[test]

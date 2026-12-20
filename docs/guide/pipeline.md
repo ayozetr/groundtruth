@@ -139,9 +139,11 @@ climb over the hill).
   straight from the DEM (Copernicus out there), 1 m below it so the modelled ground hides it where
   they overlap; photos at 4 m a pixel. Seen only: `FAR_` in AC (no leading digit), no surface in
   EVO, no shadows.
-- **Banks**: on photo-draped tiles, faces steeper than 35° are split off into a mesh of their own
-  without the photo (seen from above, a few pixels would be stretched down the whole bank); they
-  take the ground's own texture, bare earth in EVO.
+- **Banks**: on photo-draped tiles, the road's own banks (within its held band and ramp) steeper
+  than 35°, and natural slopes steeper than 60°, are split off into a mesh of their own without
+  the photo (seen from above, a few pixels would be stretched down the whole bank; on the road's
+  banks the photo also shows the slope before the road cut it); they take the ground's own
+  texture, bare earth in EVO. Mountainsides of 35 to 60° keep their photo, a little stretched.
 - **End walls**: invisible walls close the road at both ends.
 
 Besides meshes, the track carries **props**: guardrail and wall sections of about 4 m and every

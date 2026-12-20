@@ -30,7 +30,8 @@ The work towards 0.1.
   Stop and give-way lines across the side roads.
 - Far ground out to 3 km, coarse and seen only, so the world doesn't end at the edge (the sea
   beside a coast road, the mountains behind).
-- No photo on banks too steep for one: bare ground instead of streaks.
+- No photo on banks too steep for one: bare ground instead of streaks, on the road's cuttings and
+  embankments past 35° and on natural slopes only past 60° (mountainsides keep their photo).
 - Road signs from OSM: stops and give-ways on the side roads, milestones beside the stage.
 - Direction signs before the junctions, naming where each side road goes: its OSM destination, or
   the town or village it heads for.
