@@ -23,8 +23,8 @@ The work towards 0.1.
   street lamps through villages, rocks and shrubs of the region. AC: marker posts, rocks and
   shrubs of our own.
 - Footways with raised kerbs where OSM maps them.
-- Bridges laid level across their valleys, on a concrete deck with parapets and piers (the game's
-  own concrete in EVO); tunnels laid level through the hill, in a concrete tube with portals.
+- Bridges laid level across their valleys, on a concrete deck with parapets and piers (grey concrete
+  in EVO); tunnels laid level through the hill, in a concrete tube with portals.
 - Painted lines from OSM and the road's shape: edge lines, a centre line solid through blind bends
   and dashed elsewhere, none on narrow or unsealed roads; in EVO too, where the road had none.
   Stop and give-way lines across the side roads.

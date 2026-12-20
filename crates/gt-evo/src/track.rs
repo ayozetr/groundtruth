@@ -35,7 +35,10 @@ fn fnv(seed: &str) -> u64 {
 const ASPHALT: (&str, &str) = ("asphalt_old", "UberBiplanarMaterial");
 const GRASS: (&str, &str) = ("grass", "UberBiplanarMaterial");
 const SAND: (&str, &str) = ("sand", "UberBiplanarMaterial");
-const CONCRETE: (&str, &str) = ("concrete_base", "DynamicTrack");
+/// Concrete (bridges, tunnels, footways): the game's sand, as the banks have it, in this grey. A
+/// thin material of ours on the game's `concrete_base` (a `DynamicTrack` one) hung the game while
+/// it loaded, before its first frame.
+const CONCRETE_TINT: [u8; 3] = [168, 166, 158];
 
 /// Our surfaces: id, then the fields of the game's surface definition, modelled on its own tracks'.
 fn surfaces() -> Value {
@@ -88,8 +91,8 @@ fn look(m: &Mesh) -> Option<(&'static (&'static str, &'static str), Option<&'sta
         Kind::Roof => (&SAND, None, true),
         // Painted lines: seen, not solid, so the paint never lifts a wheel.
         Kind::Marking => (&SAND, None, true),
-        // Bridges: the game's concrete, solid.
-        Kind::Structure => (&CONCRETE, Some("wall"), true),
+        // Bridges, tunnels and footways: grey concrete (`CONCRETE_TINT`), solid.
+        Kind::Structure => (&SAND, Some("wall"), true),
         // Stops and give-ways: the game's own signs stand in (props). Milestones: ours, with the
         // sign atlas.
         Kind::Sign if m.style == 0 => return None,
@@ -913,7 +916,7 @@ impl Package {
         let mut files: Vec<(String, Vec<u8>)> = Vec::new();
 
         // Materials: thin ones of our own, each standing on one of the game's.
-        for (base, kind) in [ASPHALT, GRASS, SAND, CONCRETE] {
+        for (base, kind) in [ASPHALT, GRASS, SAND] {
             let path = format!("{root}\\materials\\{base}.material");
             let data = match &bases.asphalt {
                 Some(a) if base == ASPHALT.0 => asphalt_material_data(a),
@@ -971,12 +974,16 @@ impl Package {
         }
 
         // Banks: one material for each colour they come in.
-        let tints: std::collections::BTreeSet<[u8; 3]> = t
+        let mut tints: std::collections::BTreeSet<[u8; 3]> = t
             .meshes
             .iter()
             .filter(|m| m.kind == Kind::Terrain && m.image.is_none())
             .filter_map(|m| m.tint.map(|c| c.map(|v| v & 0xf0)))
             .collect();
+        // Concrete is a bank's material too, in grey.
+        if t.meshes.iter().any(|m| m.kind == Kind::Structure) {
+            tints.insert(CONCRETE_TINT.map(|v| v & 0xf0));
+        }
         if let Some(g) = ground_base {
             for c in &tints {
                 files.push((
@@ -1005,6 +1012,7 @@ impl Package {
                 (Kind::Terrain, None) if ground_base.is_some() && m.tint.is_some() => {
                     bank_material(&root, m.tint.unwrap_or_default())
                 }
+                (Kind::Structure, None) if ground_base.is_some() => bank_material(&root, CONCRETE_TINT),
                 _ => format!("{root}\\materials\\{}.material", base.0),
             };
             let (data, mlo, mhi) = mesh_data(m, &material, visible);
@@ -1455,6 +1463,24 @@ pub fn registry(schemas: &Schemas, tables: [&[u8]; 3], regs: &[Registration]) ->
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn no_mesh_stands_on_a_dynamic_track_material() {
+        // A thin material on one of those hung the game while loading: every look is one of the
+        // world-projected ones (or our colours and photos on top of them).
+        use gt_mesh::Kind::*;
+        for kind in [
+            Road, SideRoad, Verge, Terrain, Wall, Tree, Sign, Building, Roof, Barrier, Marking, Structure, Prop,
+        ] {
+            for style in 0..5 {
+                let mut m = gt_mesh::Mesh::new("m", kind);
+                m.style = style;
+                if let Some((base, _, _)) = look(&m) {
+                    assert_eq!(base.1, "UberBiplanarMaterial", "{kind:?} style {style}");
+                }
+            }
+        }
+    }
 
     #[test]
     fn our_asphalt_is_the_games_whole_without_the_marks_layer() {

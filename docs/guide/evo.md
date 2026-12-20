@@ -47,8 +47,11 @@ Under `content\tracks\<id>\`:
   set of UVs our roads don't have, and our vertex colours (all white) show every layer at full
   strength, so it likely made the reddish-brown patches. The painted lines are meshes of their own
   on a plain off-white material.
-- **Bridges, tunnels and footways** stand on the game's `concrete_base` (a `DynamicTrack` material, through our meshes'
-  UVs, 4 m a repeat), solid as a wall.
+- **Bridges, tunnels and footways** are the game's sand projected from the world, as the banks
+  are, in a concrete grey. A thin material of ours on the game's own `concrete_base` (a
+  `DynamicTrack` material) hung the game while it loaded, before its first frame (its resource
+  thread spinning, nothing read from disk), so every material of ours stands on a world-projected
+  one (`UberBiplanarMaterial`).
 - **Orthophotos**: each a BC1 texture in the game's tiled form (every mip cut into 64 KiB tiles
   of 512 × 256 texels, row by row), with a material standing on a plain textured one of the game's,
   our image as its colour and its other maps off.
