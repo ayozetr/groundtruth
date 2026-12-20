@@ -64,10 +64,47 @@ impl LayoutImage {
     }
 }
 
-/// The name the game looks the images up by.
+/// The name the game looks the images up by, in plain ASCII: a letter with an accent loses it
+/// (ñ becomes n) and anything else outside ASCII is left out. A path with an ñ in it (from
+/// "España") hung the game while it loaded, before its first frame.
 pub fn ui_name(track: &str, layout: &str) -> String {
-    let slug = |s: &str| s.trim().to_lowercase().split_whitespace().collect::<Vec<_>>().join("_");
+    let slug = |s: &str| {
+        ascii(&s.trim().to_lowercase())
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join("_")
+    };
     format!("{}-{}", slug(track), slug(layout))
+}
+
+/// `s` in ASCII: accented Latin letters lose their accents, other characters outside ASCII go.
+pub fn ascii(s: &str) -> String {
+    s.chars()
+        .filter_map(|c| {
+            if c.is_ascii() {
+                return Some(c);
+            }
+            Some(match c {
+                'á' | 'à' | 'â' | 'ä' | 'ã' | 'å' => 'a',
+                'Á' | 'À' | 'Â' | 'Ä' | 'Ã' | 'Å' => 'A',
+                'é' | 'è' | 'ê' | 'ë' => 'e',
+                'É' | 'È' | 'Ê' | 'Ë' => 'E',
+                'í' | 'ì' | 'î' | 'ï' => 'i',
+                'Í' | 'Ì' | 'Î' | 'Ï' => 'I',
+                'ó' | 'ò' | 'ô' | 'ö' | 'õ' | 'ø' => 'o',
+                'Ó' | 'Ò' | 'Ô' | 'Ö' | 'Õ' | 'Ø' => 'O',
+                'ú' | 'ù' | 'û' | 'ü' => 'u',
+                'Ú' | 'Ù' | 'Û' | 'Ü' => 'U',
+                'ñ' => 'n',
+                'Ñ' => 'N',
+                'ç' => 'c',
+                'Ç' => 'C',
+                'ý' | 'ÿ' => 'y',
+                'Ý' => 'Y',
+                _ => return None,
+            })
+        })
+        .collect()
 }
 
 /// A tick across the road at point `k` of `px`, `len` px long.
@@ -177,6 +214,12 @@ mod tests {
     fn names_follow_the_games() {
         assert_eq!(ui_name("Paul Ricard", "Layout 1A-V2"), "paul_ricard-layout_1a-v2");
         assert_eq!(ui_name("Cuesta Las Tablas", "Reverse"), "cuesta_las_tablas-reverse");
+        assert_eq!(
+            ui_name("Carretera España (TF-217)", "Forward"),
+            "carretera_espana_(tf-217)-forward"
+        );
+        assert_eq!(ui_name("Col de l'Échelle ★", "Forward"), "col_de_l'echelle-forward");
+        assert!(ui_name("Ñandú Ålesund Straße", "x").is_ascii());
     }
 
     #[test]

@@ -35,7 +35,8 @@ The work towards 0.1.
 - Road signs from OSM: stops and give-ways on the side roads, milestones beside the stage.
 - Direction signs before the junctions, naming where each side road goes: its OSM destination, or
   the town or village it heads for.
-- EVO: a minimap, a menu outline and a card picture for every layout.
+- EVO: a minimap, a menu outline and a card picture for every layout. Their files are named in plain ASCII, so
+  a name with an ñ or accents no longer stops the game from starting.
 - Bend warnings before hairpins and very tight bends, each way the stage is driven.
 - Stage codes: copy a stage as one line of text and paste it into another copy of the app.
 - France: 5 m terrain (IGN RGE ALTI) and aerial photos (BD ORTHO); Portugal: aerial photos (DGT).

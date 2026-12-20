@@ -77,6 +77,9 @@ Under `content\tracks\<id>\`:
   square, north up; `k_multiplier` is the long side of the road's box in metres and the offsets
   centre the short side. Checked by laying Oulton Park Fosters' centreline over the game's own
   minimap.
+  The images' names come from the track's and layout's names in plain ASCII (ñ becomes n, accents
+  go): a path in the package with an ñ in it hung the game while it loaded, before its first
+  frame. The names shown in the menus keep their ñ and accents.
 - **Photos** go in whole (all their mip levels, untiled), not streamed in tiles. On the ground they
   are the base colour of the game's own sand material, whose world-projected gravel layer lies
   over them, modulated by them: the detail stays sharp up close and takes the photo's colours (a
