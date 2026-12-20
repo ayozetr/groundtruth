@@ -1106,6 +1106,20 @@ impl Package {
 
         // Each variant: layout splines, spawn points, timing lines, A-to-B lines, AI line.
         let mut layouts = Vec::new();
+        // The cards' picture: the whole stage, the same for every layout.
+        let card = {
+            let trees: Vec<[f32; 4]> = t
+                .props
+                .iter()
+                .filter(|q| q.kind == gt_mesh::props::PropKind::Tree)
+                .map(|q| [q.pos[0], q.pos[1], q.pos[2], q.length])
+                .collect();
+            let near = gt_mesh::preview::Preview::build(&t.meshes, &t.images, &trees);
+            // The sea is at 0 m, the meshes' frame `h_ref` lower; the far ground lies 1 m under.
+            let sea = (-t.h_ref - 0.5) as f32;
+            let full = gt_mesh::preview::Preview::build_with_far(&t.meshes, &t.images, &trees, sea);
+            crate::menu::card(&near, &full)
+        };
         for v in &t.variants {
             let stem = v.name.clone();
             let shown = if stem == "reverse" { "Reverse" } else { "Forward" };
@@ -1300,10 +1314,7 @@ impl Package {
                     format!("uiresources\\images\\trackmaps\\{ui}.texture"),
                     crate::menu::minimap(&xz, &image, start, finish),
                 ),
-                (
-                    format!("uiresources\\images\\tracks\\{ui}.texture"),
-                    crate::menu::card(&xz, start, finish),
-                ),
+                (format!("uiresources\\images\\tracks\\{ui}.texture"), card.clone()),
             ] {
                 let (meta, mips) = crate::texture::bc1(&img);
                 files.push((path.clone(), enc("TextureMetadata", meta)?));

@@ -1,5 +1,5 @@
 //! What the menus and the HUD show of a layout: its minimap (a texture, and the numbers that place
-//! cars on it), the outline the track menus draw, and the picture on its card.
+//! cars on it), the outline the track menus draw, and the picture on its card (the stage in 3D).
 //!
 //! The game finds them by name, `<track>-<layout>` from the names shown (lower case, spaces as
 //! underscores), under `uiresources\images\trackmaps` (minimap and outline) and
@@ -168,24 +168,13 @@ pub fn outline_svg(xz: &[(f64, f64)], start: usize) -> String {
     )
 }
 
-/// The card: the route in white on a dark slate, green at the start and red at the finish.
-pub fn card(xz: &[(f64, f64)], start: usize, finish: usize) -> Image {
-    // Flat: a gradient bands in BC1.
-    let mut img = Image::new(CARD_W, CARD_H);
-    for y in 0..CARD_H {
-        for x in 0..CARD_W {
-            img.put(x, y, [28, 32, 40, 255]);
-        }
-    }
-    let px = fit(xz, CARD_W as f64, CARD_H as f64, 140.0);
-    draw_line(&mut img, &px, 26.0, [14, 16, 20, 255]);
-    draw_line(&mut img, &px, 12.0, [236, 236, 240, 255]);
-    for (at, colour) in [(start, [60, 190, 90, 255]), (finish, [220, 50, 50, 255])] {
-        let p = px[at.min(px.len() - 1)];
-        draw_line(&mut img, &[p, p], 34.0, [14, 16, 20, 255]);
-        draw_line(&mut img, &[p, p], 24.0, colour);
-    }
-    img
+/// The card: a picture of the stage itself, from high up to the south-west, as the game's own
+/// cards are pictures of their tracks (the menus draw the minimap over them, so a route drawn on
+/// the card would show twice). Rendered at twice the size and halved, for smooth edges.
+/// `frame` is what to frame (the stage), `model` what to draw (with the far ground).
+pub fn card(frame: &gt_mesh::preview::Preview, model: &gt_mesh::preview::Preview) -> Image {
+    let (eye, target) = frame.overview();
+    model.render(CARD_W * 2, CARD_H * 2, eye, target, 40.0).half()
 }
 
 #[cfg(test)]
@@ -233,7 +222,10 @@ mod tests {
         let (x, y) = li.place(xz[50].0, xz[50].1);
         assert_eq!(m.get((x / 2.0) as u32, (y / 2.0) as u32)[3], 255, "the road is opaque");
         assert_eq!(m.get(2, 2)[3], 0, "the rest is clear");
-        let c = card(&xz, 5, 95);
+        let c = card(
+            &gt_mesh::preview::Preview::default(),
+            &gt_mesh::preview::Preview::default(),
+        );
         assert_eq!((c.width, c.height), (1920, 1080));
         let svg = outline_svg(&xz, 5);
         assert!(svg.contains("viewBox=\"0 0 380 240\"") && svg.contains("<path d=\"M"));

@@ -69,6 +69,41 @@ impl Preview {
     pub fn build(meshes: &[Mesh], images: &[Image], trees: &[[f32; 4]]) -> Self {
         let mut out = Self::default();
         out.ground(meshes, images);
+        out.objects(meshes, trees);
+        out
+    }
+
+    /// As `build`, with the far ground too (coarse, out to kilometres), in the near ground's mean
+    /// colour, and sea blue where it lies at `sea` (the sea's height in the meshes' frame) or
+    /// below: for a picture, where the near ground would otherwise float in the sky.
+    pub fn build_with_far(meshes: &[Mesh], images: &[Image], trees: &[[f32; 4]], sea: f32) -> Self {
+        let mut out = Self::default();
+        out.ground(meshes, images);
+        let n = out.colours.len().max(1) as f32;
+        let mean = [0, 1, 2].map(|k| out.colours.iter().map(|c| c[k] as f32).sum::<f32>() / n);
+        let c = if out.colours.is_empty() {
+            [104.0, 108.0, 78.0]
+        } else {
+            mean.map(|v| v * 1.1)
+        };
+        out.objects(meshes, trees);
+        for m in meshes.iter().filter(|m| m.kind == Kind::Terrain && m.style == 2) {
+            let base = out.positions.len() as u32;
+            for (p, n) in m.positions.iter().zip(&m.normals) {
+                out.positions.push(*p);
+                // The far ground lies a metre under the DEM.
+                out.colours.push(if p[2] <= sea { [46, 92, 128] } else { shade(c, *n) });
+            }
+            for t in &m.triangles {
+                out.triangles.push(t.map(|i| i + base));
+                out.layers.push(0);
+            }
+        }
+        out
+    }
+
+    fn objects(&mut self, meshes: &[Mesh], trees: &[[f32; 4]]) {
+        let out = self;
         for m in meshes {
             let Some(c) = colour(m) else { continue };
             let layer = match m.kind {
@@ -99,7 +134,6 @@ impl Preview {
                 out.layers.push(LAYER_OBJECT);
             }
         }
-        out
     }
 
     /// The near ground (not the far, coarse one), binned: each cell's mean height and colour (the
@@ -173,6 +207,101 @@ impl Preview {
         }
         let mid = [0, 1, 2].map(|a| (lo[a] + hi[a]) / 2.0);
         (mid, ((hi[0] - lo[0]).max(hi[1] - lo[1]) / 2.0).max(1.0))
+    }
+
+    /// A picture of the model, `w` by `h`, seen from `eye` looking at `target` (east, north, up),
+    /// `fov_deg` from top to bottom: a z-buffer rasteriser, colours blended across each triangle,
+    /// a sky behind. For a card or a thumbnail; nothing nearer than a metre is drawn.
+    pub fn render(&self, w: u32, h: u32, eye: [f32; 3], target: [f32; 3], fov_deg: f32) -> Image {
+        let norm = |v: [f32; 3]| {
+            let l = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt().max(1e-9);
+            v.map(|x| x / l)
+        };
+        let f = norm([target[0] - eye[0], target[1] - eye[1], target[2] - eye[2]]);
+        let r = norm([f[1], -f[0], 0.0]);
+        let u = [
+            r[1] * f[2] - r[2] * f[1],
+            r[2] * f[0] - r[0] * f[2],
+            r[0] * f[1] - r[1] * f[0],
+        ];
+        let dot = |a: [f32; 3], b: [f32; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+        let focal = h as f32 / 2.0 / (fov_deg.to_radians() / 2.0).tan();
+        let (cx, cy) = (w as f32 / 2.0, h as f32 / 2.0);
+        // Each vertex on the picture, with its depth.
+        let px: Vec<[f32; 3]> = self
+            .positions
+            .iter()
+            .map(|p| {
+                let d = [p[0] - eye[0], p[1] - eye[1], p[2] - eye[2]];
+                let (x, y, z) = (dot(d, r), dot(d, u), dot(d, f));
+                [cx + x / z.max(1e-3) * focal, cy - y / z.max(1e-3) * focal, z]
+            })
+            .collect();
+        let mut img = Image::new(w, h);
+        // A sky: pale at the horizon, deeper blue up high.
+        for y in 0..h {
+            let t = y as f32 / h as f32;
+            let c = [
+                (118.0 + 84.0 * t) as u8,
+                (158.0 + 62.0 * t) as u8,
+                (206.0 + 30.0 * t) as u8,
+                255,
+            ];
+            for x in 0..w {
+                img.put(x, y, c);
+            }
+        }
+        let mut depth = vec![f32::MAX; (w * h) as usize];
+        for t in &self.triangles {
+            let [a, b, c] = t.map(|i| px[i as usize]);
+            if a[2] < 1.0 || b[2] < 1.0 || c[2] < 1.0 {
+                continue;
+            }
+            let area = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+            if area.abs() < 1e-6 {
+                continue;
+            }
+            let x0 = a[0].min(b[0]).min(c[0]).floor().max(0.0) as i64;
+            let x1 = a[0].max(b[0]).max(c[0]).ceil().min(w as f32 - 1.0) as i64;
+            let y0 = a[1].min(b[1]).min(c[1]).floor().max(0.0) as i64;
+            let y1 = a[1].max(b[1]).max(c[1]).ceil().min(h as f32 - 1.0) as i64;
+            if x0 > x1 || y0 > y1 {
+                continue;
+            }
+            let cols = t.map(|i| self.colours[i as usize].map(f32::from));
+            for y in y0..=y1 {
+                for x in x0..=x1 {
+                    let (sx, sy) = (x as f32 + 0.5, y as f32 + 0.5);
+                    let w0 = ((b[0] - sx) * (c[1] - sy) - (b[1] - sy) * (c[0] - sx)) / area;
+                    let w1 = ((c[0] - sx) * (a[1] - sy) - (c[1] - sy) * (a[0] - sx)) / area;
+                    let w2 = 1.0 - w0 - w1;
+                    if w0 < 0.0 || w1 < 0.0 || w2 < 0.0 {
+                        continue;
+                    }
+                    let z = w0 * a[2] + w1 * b[2] + w2 * c[2];
+                    let k = (y as u32 * w + x as u32) as usize;
+                    if z >= depth[k] {
+                        continue;
+                    }
+                    depth[k] = z;
+                    let col = [0, 1, 2].map(|i| (w0 * cols[0][i] + w1 * cols[1][i] + w2 * cols[2][i]) as u8);
+                    img.put(x as u32, y as u32, [col[0], col[1], col[2], 255]);
+                }
+            }
+        }
+        img
+    }
+
+    /// Where to stand for a picture of the whole model: from the south-west, high, framing it.
+    pub fn overview(&self) -> ([f32; 3], [f32; 3]) {
+        let (mid, half) = self.bounds();
+        let (yaw, pitch, dist) = (-2.3f32, 0.55f32, half * 1.35);
+        let eye = [
+            mid[0] + dist * pitch.cos() * yaw.cos(),
+            mid[1] + dist * pitch.cos() * yaw.sin(),
+            mid[2] + dist * pitch.sin(),
+        ];
+        (eye, mid)
     }
 
     pub fn encode(&self) -> Vec<u8> {
@@ -288,5 +417,37 @@ mod tests {
         assert_eq!(back, p);
         assert!(Preview::decode(&p.encode()[..40]).is_none());
         assert!(Preview::decode(b"nonsense").is_none());
+    }
+
+    #[test]
+    fn a_render_shows_the_ground_under_the_sky_and_hides_what_is_behind() {
+        // A green ground square, and a red one 10 m under it (hidden), seen from above at a slant.
+        let mut p = Preview::default();
+        for (z, c) in [(0.0f32, [0u8, 200, 0]), (-10.0, [200, 0, 0])] {
+            let base = p.positions.len() as u32;
+            for q in [[-50.0, -50.0], [50.0, -50.0], [50.0, 50.0], [-50.0, 50.0]] {
+                p.positions.push([q[0], q[1], z]);
+                p.colours.push(c);
+            }
+            p.triangles
+                .extend([[base, base + 1, base + 2], [base, base + 2, base + 3]]);
+            p.layers.extend([0, 0]);
+        }
+        let img = p.render(160, 90, [0.0, -120.0, 60.0], [0.0, 0.0, 0.0], 50.0);
+        let mid = img.get(80, 60);
+        assert_eq!((mid[0], mid[1]), (0, 200), "the ground, not what is under it");
+        let sky = img.get(80, 1);
+        assert!(sky[2] > 200 && sky[1] < sky[2], "{sky:?}");
+        let (eye, target) = p.overview();
+        assert!(eye[2] > target[2]);
+        // The far ground at sea level is the sea's blue.
+        let mut far = Mesh::new("far_000", Kind::Terrain);
+        far.style = 2;
+        let v = [[0.0, 0.0, -101.0], [32.0, 0.0, -101.0], [0.0, 32.0, -50.0]].map(|q| far.push_vertex(q, [0.0; 2]));
+        far.triangles.push(v);
+        far.compute_normals();
+        let w = Preview::build_with_far(&[far], &[], &[], -100.0);
+        assert_eq!(w.colours[0], [46, 92, 128]);
+        assert_ne!(w.colours[2], [46, 92, 128]);
     }
 }

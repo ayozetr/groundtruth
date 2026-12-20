@@ -69,7 +69,10 @@ Under `content\tracks\<id>\`:
   asked) and shrubs by region: dry scrub, saltbush, yucca and dwarf palms in the Canaries, forest
   shrubs and bushes elsewhere. Not solid.
 - **Menus and minimap**: for each layout, a minimap texture (the road in white on a clear square),
-  the outline the track menus draw (an SVG) and a card picture, under
+  the outline the track menus draw (an SVG) and a card picture (the stage in 3D: the light preview
+  model with the far ground and the sea, from high up to the south-west, drawn by our own
+  rasteriser; the game's own cards are pictures of their tracks, 3840 by 2160, and the menus draw
+  the minimap over them, so a route drawn on the card showed twice), under
   `uiresources\images\trackmaps` and `uiresources\images\tracks`, named `<track>-<layout>` from
   the names shown (lower case, spaces as underscores) as the game's own are. Every event row
   carries the `layout_image` numbers that place cars on the minimap: a point (x, z) lands at
